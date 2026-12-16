@@ -151,6 +151,13 @@ public sealed class ShaderBuilder : IDisposable
         return blob.Programs().Select(p => new EditedProgram(p, hlsl[p.Index]));
     }
 
+    // The programs the edits change, as Build would compile them, without compiling. Throws EditException as Build does.
+    public List<EditedProgram> Edit(string name, IShaderEdits edits)
+    {
+        var (file, shader) = Read(name);
+        return Edited(name, file, new ShaderBlob(shader), edits);
+    }
+
     private List<EditedProgram> Edited(string name, AssetsFileInstance file, ShaderBlob blob, IShaderEdits edits)
     {
         var sw = Stopwatch.StartNew();
