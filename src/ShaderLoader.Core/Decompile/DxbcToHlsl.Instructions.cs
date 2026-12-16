@@ -97,24 +97,20 @@ public partial class DxbcToHlsl
         }
     }
 
-    // Stores value (typed type) in the destination. A computed value the edits replace is built per component: the
-    // others stay in the instruction's own form. compScalar gives one component's expression when the instruction's own
-    // form is not value([c]) (mad); scalar: one result for all components (dot, sample_c), asked as component -1.
-    private void Assign(SHDRInstructionOperand dst, Func<int[], string> value, T type, bool sat, StageRole role = StageRole.Pre,
-        bool scalar = false, Func<int, string> compScalar = null)
+    // Stores value (typed type) in the destination. role: the value of the instruction before saturation; scalar: it is one
+    // result for all components (dot, sample_c), asked as component -1.
+    private void Assign(SHDRInstructionOperand dst, Func<int[], string> value, T type, bool sat, StageRole role = StageRole.Pre, bool scalar = false)
     {
         var d = Dst(dst);
         if (d == null)
         {
             return;
         }
-        int[] comps = d.Value.Comps;
-        string expr = null;
+        string expr = value(d.Value.Comps);
         if (_hooks != null)
         {
-            expr = scalar ? EditedScalar(-1, role, value, compScalar, comps) : EditedParts(comps, type, role, value, compScalar);
+            expr = Fix(expr, d.Value.Comps, type, role, scalar);
         }
-        expr = expr ?? value(comps);
         if (sat)
         {
             expr = $"saturate({expr})";
@@ -122,44 +118,26 @@ public partial class DxbcToHlsl
         Line($"{d.Value.Lhs} = {Convert(expr, type, d.Value.Storage)};");
     }
 
-    private string EditedScalar(int comp, StageRole role, Func<int[], string> value, Func<int, string> compScalar, int[] comps)
+    // The value expr of the instruction's components, and the replacements of role: expr is held in a variable of bits, like
+    // a register, which is changed component by component, so the rest of the instruction keeps its own form.
+    private string Fix(string expr, int[] comps, T type, StageRole role, bool scalar)
     {
-        if (!_hooks.Touched(_cur, comp))
+        int[] at = scalar ? new[] { -1 } : comps;
+        if (!at.Any(c => _hooks.Touched(_cur, c, role)))
         {
-            return null;
+            return expr;
         }
-        string text = compScalar != null ? compScalar(comp) : value(comps);
-        return _hooks.Stage(_cur, comp, role, text) ?? text;
-    }
-
-    private string EditedParts(int[] comps, T type, StageRole role, Func<int[], string> value, Func<int, string> compScalar)
-    {
-        if (!comps.Any(c => _hooks.Touched(_cur, c)))
+        string v = $"{role.ToString().ToLowerInvariant()}_{_cur}";
+        Line($"{TypeOf(T.U, scalar ? 1 : comps.Length)} {v} = {Convert(expr, type, T.U)};");
+        for (int k = 0; k < at.Length; k++)
         {
-            return null;
-        }
-        var parts = new List<string>();
-        var run = new List<int>();
-        foreach (int c in comps)
-        {
-            if (!_hooks.Touched(_cur, c))
+            if (_hooks.Touched(_cur, at[k], role))
             {
-                run.Add(c);
-                continue;
+                string part = scalar || at.Length == 1 ? v : $"{v}.{Swz[k]}";
+                Line($"{part} = {Convert(_hooks.Stage(_cur, at[k], role, Convert(part, T.U, T.F)), T.F, T.U)};");
             }
-            if (run.Count > 0)
-            {
-                parts.Add(value(run.ToArray()));
-                run.Clear();
-            }
-            string text = compScalar != null ? compScalar(c) : value(new[] { c });
-            parts.Add(_hooks.Stage(_cur, c, role, text) ?? text);
         }
-        if (run.Count > 0)
-        {
-            parts.Add(value(run.ToArray()));
-        }
-        return parts.Count == 1 ? parts[0] : $"{TypeOf(type, comps.Length)}({string.Join(", ", parts)})";
+        return Convert(v, T.U, type);
     }
 
     internal static bool Test(SHDRInstruction inst) => ((inst.tokens[0] >> 18) & 1) == 1; // _nz
@@ -203,13 +181,12 @@ public partial class DxbcToHlsl
                 break;
             }
             case Opcode.mad:
-                Assign(ops[0], c => $"{Paren(Src(ops[1], c, T.F))} * {Paren(Src(ops[2], c, T.F))} + {Paren(Src(ops[3], c, T.F))}", T.F, sat,
-                    compScalar: c =>
-                    {
-                        var one = new[] { c };
-                        string product = $"{Paren(Src(ops[1], one, T.F))} * {Paren(Src(ops[2], one, T.F))}";
-                        return $"{Paren(_hooks.Stage(_cur, c, StageRole.Mul, product) ?? product)} + {Paren(Src(ops[3], one, T.F))}";
-                    });
+                Assign(ops[0], c =>
+                {
+                    string product = $"{Paren(Src(ops[1], c, T.F))} * {Paren(Src(ops[2], c, T.F))}";
+                    product = _hooks == null ? product : Fix(product, c, T.F, StageRole.Mul, false);
+                    return $"{product} + {Paren(Src(ops[3], c, T.F))}";
+                }, T.F, sat);
                 break;
             case Opcode.dp2: Dot(inst, 2); break;
             case Opcode.dp3: Dot(inst, 3); break;
@@ -412,12 +389,11 @@ public partial class DxbcToHlsl
     private void Dot(SHDRInstruction inst, int n)
     {
         var ops = inst.operands;
-        Assign(ops[0], c => $"dot({Src(ops[1], Range(n), T.F)}, {Src(ops[2], Range(n), T.F)})", T.F, inst.saturated, scalar: true,
-            compScalar: c =>
-            {
-                string game = $"dot({Src(ops[1], Range(n), T.F)}, {Src(ops[2], Range(n), T.F)})";
-                return _hooks.Stage(_cur, c, StageRole.Dot, game) ?? game;
-            });
+        Assign(ops[0], c =>
+        {
+            string game = $"dot({Src(ops[1], Range(n), T.F)}, {Src(ops[2], Range(n), T.F)})";
+            return _hooks == null ? game : Fix(game, c, T.F, StageRole.Dot, true);
+        }, T.F, inst.saturated, scalar: true);
     }
 
     private static string BitExtract(string width, string offset, string value, int n, T t)

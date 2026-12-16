@@ -49,9 +49,8 @@ internal sealed class EditPlan : IWriteHooks
 
     // Tables for the printer.
     private readonly Dictionary<(int Inst, int Op, int Position), Repl[]> _reads = new Dictionary<(int, int, int), Repl[]>();
-    private readonly HashSet<(int Inst, int Op)> _touchedOperands = new HashSet<(int, int)>();
+    private readonly HashSet<(int Inst, int Op, int Slot)> _touchedOperands = new HashSet<(int, int, int)>();
     private readonly Dictionary<(int Inst, int Comp, StageRole Role), (Node Node, Repl Repl)> _stages = new Dictionary<(int, int, StageRole), (Node, Repl)>();
-    private readonly HashSet<(int Inst, int Comp)> _touchedStages = new HashSet<(int, int)>();
     private readonly Dictionary<int, List<string>> _after = new Dictionary<int, List<string>>();
 
     public Program Owner;
@@ -237,7 +236,6 @@ internal sealed class EditPlan : IWriteHooks
         _reads.Clear();
         _touchedOperands.Clear();
         _stages.Clear();
-        _touchedStages.Clear();
         _after.Clear();
         var writes = new SortedDictionary<int, List<(Node, Repl)>>();
         var exits = new List<string>();
@@ -250,12 +248,12 @@ internal sealed class EditPlan : IWriteHooks
                     _reads[(s.Inst, s.Op, s.Comp)] = slots = new Repl[3];
                 }
                 slots[s.Slot] = r;
-                _touchedOperands.Add((s.Inst, s.Op));
+                _touchedOperands.Add((s.Inst, s.Op, -1));
+                _touchedOperands.Add((s.Inst, s.Op, s.Slot));
             }
             else
             {
                 _stages[(s.Inst, s.Comp, s.Role)] = (n, r);
-                _touchedStages.Add((s.Inst, s.Comp));
             }
         }
         foreach (var kv in _all.OrderBy(k => k.Key.Id))
@@ -409,42 +407,16 @@ internal sealed class EditPlan : IWriteHooks
 
     public bool ZeroTexture(string name) => _zero.Contains(name);
 
-    public bool Touches(int inst, int operand) => _touchedOperands.Contains((inst, operand));
+    public bool Touches(int inst, int operand, int slot) => _touchedOperands.Contains((inst, operand, slot));
 
-    public string Read(int inst, int operand, int position, string game, bool abs, bool neg)
-    {
-        if (!_reads.TryGetValue((inst, operand, position), out Repl[] slots))
-        {
-            return null;
-        }
-        string text = slots[0] != null ? Expand(slots[0], game) : game;
-        if (abs)
-        {
-            text = $"abs({text})";
-            if (slots[1] != null)
-            {
-                text = Expand(slots[1], text);
-            }
-        }
-        if (neg)
-        {
-            text = $"-{DxbcToHlsl.Paren(text)}";
-            if (slots[2] != null)
-            {
-                text = Expand(slots[2], text);
-            }
-        }
-        return text;
-    }
+    public string Read(int inst, int operand, int position, int slot, string game) =>
+        _reads.TryGetValue((inst, operand, position), out Repl[] slots) && slots[slot] != null ? Expand(slots[slot], game) : null;
 
-    public bool Touched(int inst, int comp) => _touchedStages.Contains((inst, comp));
+    public bool Touched(int inst, int comp, StageRole role) => _stages.ContainsKey((inst, comp, role));
 
     public string Stage(int inst, int comp, StageRole role, string game)
     {
-        if (!_stages.TryGetValue((inst, comp, role), out var s))
-        {
-            return null;
-        }
+        var s = _stages[(inst, comp, role)];
         // The game's text of a negated dot is the negation of the unsigned dot the edit sees.
         if (role == StageRole.Dot && s.Node.Sign < 0)
         {

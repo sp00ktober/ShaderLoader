@@ -26,13 +26,17 @@ public interface IWriteHooks
     bool ZeroMember(string name);
     bool ZeroTexture(string name);
 
-    // Whether an operand has a replaced read, and its float text with the operand's modifiers applied, or null when the
-    // read at this position (the destination component the printer asks for) is not replaced. game is the unmodified read.
-    bool Touches(int inst, int operand);
-    string Read(int inst, int operand, int position, string game, bool abs, bool neg);
+    // Whether the operand has a replaced read: at any slot (-1), or after the read (0), abs (1) or negation (2).
+    bool Touches(int inst, int operand, int slot);
 
-    // Whether a value computed inside the instruction is replaced; comp is -1 for a result shared by all components.
-    bool Touched(int inst, int comp);
+    // The float text that replaces the read at slot of the operand's component at position (the destination component
+    // the printer asks for), or null. game is the value before.
+    string Read(int inst, int operand, int position, int slot, string game);
+
+    // Whether the value of role in the instruction is replaced at comp (-1: the result is one value for all components),
+    // and its replacement.
+    bool Touched(int inst, int comp, StageRole role);
+
     string Stage(int inst, int comp, StageRole role, string game);
 
     // Statements after an instruction (or Entry, Exit): write-backs of replaced values and copies for arguments.

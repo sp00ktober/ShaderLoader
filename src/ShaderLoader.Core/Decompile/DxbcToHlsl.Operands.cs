@@ -63,41 +63,63 @@ public partial class DxbcToHlsl
     private string Src(SHDRInstructionOperand op, int[] comps, T t)
     {
         int index = _hooks == null ? -1 : _curInst.operands.IndexOf(op);
-        if (index >= 0 && _hooks.Touches(_cur, index))
+        if (index >= 0 && _hooks.Touches(_cur, index, -1))
         {
             return SrcEdited(op, index, comps, t);
         }
         return Modify(op, SrcBase(op, comps, t));
     }
 
-    // The operand with some source components replaced: runs of the others stay as they are.
+    // The operand with replaced source components: read into a variable of bits, like registers (so the compiler folds as
+    // it does for them), which the replacements change component by component, so the rest of the instruction keeps its
+    // own form. One variable per operand and components.
     private string SrcEdited(SHDRInstructionOperand op, int index, int[] comps, T t)
     {
-        int[] sel = Select(op, comps);
-        (bool abs, bool neg) = Modifiers(op);
-        var parts = new List<string>();
-        var run = new List<int>();
-        void Flush()
+        string key = $"{index}:{string.Join(",", comps)}";
+        if (!_operandTemps.TryGetValue(key, out string text))
         {
-            if (run.Count > 0)
+            (bool abs, bool neg) = Modifiers(op);
+            int n = comps.Length;
+            string v = $"s{_cur}_{index}";
+            string Part(int k) => n == 1 ? v : $"{v}.{Swz[k]}";
+            void Fix(int slot)
             {
-                parts.Add(Modify(op, SrcBase(op, run.ToArray(), t)));
-                run.Clear();
+                for (int k = 0; k < n; k++)
+                {
+                    string fix = _hooks.Read(_cur, index, comps[k], slot, Convert(Part(k), T.U, T.F));
+                    if (fix != null)
+                    {
+                        Line($"{Part(k)} = {Convert(fix, T.F, T.U)};");
+                    }
+                }
             }
-        }
-        for (int k = 0; k < comps.Length; k++)
-        {
-            string text = _hooks.Read(_cur, index, comps[k], SrcBase(op, new[] { comps[k] }, T.F), abs, neg);
-            if (text == null)
+            Line($"{TypeOf(T.U, n)} {v} = {SrcBase(op, comps, T.U)};");
+            Fix(0);
+            bool absDone = false, negDone = false;
+            if (abs && (_hooks.Touches(_cur, index, 1) || _hooks.Touches(_cur, index, 2)))
             {
-                run.Add(comps[k]);
-                continue;
+                Line($"{v} = asuint(abs(asfloat({v})));");
+                Fix(1);
+                absDone = true;
             }
-            Flush();
-            parts.Add(Convert(text, T.F, t));
+            if (neg && _hooks.Touches(_cur, index, 2))
+            {
+                Line($"{v} = asuint(-asfloat({v}));");
+                Fix(2);
+                negDone = true;
+            }
+            text = Convert(v, T.U, T.F);
+            if (abs && !absDone)
+            {
+                text = $"abs({text})";
+            }
+            if (neg && !negDone)
+            {
+                text = $"-{Paren(text)}";
+            }
+            _operandTemps[key] = text;
         }
-        Flush();
-        return parts.Count == 1 ? parts[0] : $"{TypeOf(t, comps.Length)}({string.Join(", ", parts)})";
+        return Convert(text, T.F, t);
     }
 
     internal static (bool Abs, bool Neg) Modifiers(SHDRInstructionOperand op)

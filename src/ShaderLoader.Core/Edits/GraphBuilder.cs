@@ -100,6 +100,7 @@ internal sealed class GraphBuilder
             _ord = i;
             _inst = list[i];
             Handle(i == last);
+            Flush();
         }
         if (_frames.Count > 0)
         {
@@ -352,7 +353,21 @@ internal sealed class GraphBuilder
         }
     }
 
-    private void Store(Dest d, int comp, Node n)
+    // An instruction reads all its operands before it writes: stores wait for the end of the instruction.
+    private void Store(Dest d, int comp, Node n) => _pending.Add((d, comp, n));
+
+    private readonly List<(Dest, int, Node)> _pending = new List<(Dest, int, Node)>();
+
+    private void Flush()
+    {
+        foreach (var (d, comp, n) in _pending)
+        {
+            StoreNow(d, comp, n);
+        }
+        _pending.Clear();
+    }
+
+    private void StoreNow(Dest d, int comp, Node n)
     {
         if (d.Kind == 'x' && d.Dynamic != null)
         {
@@ -360,7 +375,9 @@ internal sealed class GraphBuilder
             for (int e = 0; e < _c.IndexableTemps[d.Reg].Count; e++)
             {
                 var args = new[] { A(State('x', d.Reg, e, comp), new Site(), T.U), A(n, new Site(), T.U), A(d.Dynamic, new Site(), T.I) };
-                _state[('x', d.Reg, e, comp)] = Make(ValueKind.Op, T.U, "xstore", args);
+                Node store = Make(ValueKind.Op, T.U, "xstore", args);
+                store.Comp = e;
+                _state[('x', d.Reg, e, comp)] = store;
             }
             return;
         }
@@ -475,10 +492,10 @@ internal sealed class GraphBuilder
             case Opcode.discard:
             {
                 Arg cond = Read(0, 0, T.U);
-                Sink(cond.N, SinkKind.Discard, "", cond.S, T.U);
+                Sink(cond.N, SinkKind.Discard, DxbcToHlsl.Test(inst) ? "nz" : "z", cond.S, T.U);
                 foreach (Frame f in _frames)
                 {
-                    Sink(f.Cond, SinkKind.Discard, "", new Site { Kind = SiteKind.Join }, T.U);
+                    Sink(f.Cond, SinkKind.Discard, "if", new Site { Kind = SiteKind.Join }, T.U);
                 }
                 break;
             }

@@ -84,6 +84,7 @@ public partial class DxbcToHlsl
     private IWriteHooks _hooks;
     private int _cur;
     private SHDRInstruction _curInst;
+    private readonly Dictionary<string, string> _operandTemps = new Dictionary<string, string>();
 
     // The compile target, e.g. ps_5_0.
     public string Target { get; }
@@ -137,6 +138,7 @@ public partial class DxbcToHlsl
             {
                 _cur = i;
                 _curInst = shdr[i];
+                _operandTemps.Clear();
                 Emit(shdr[i]);
                 Lines(hooks?.After(i));
             }

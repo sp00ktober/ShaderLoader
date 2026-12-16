@@ -97,7 +97,8 @@ internal sealed class Node
     public bool Zeroed;
 
     public bool Global => Kind == ValueKind.Input || Kind == ValueKind.Interpolant || Kind == ValueKind.Constant;
-    public bool Float => Type == null ? Kind == ValueKind.Constant : Type == T.F;
+    // Computed as a float; bits of no known type (constants) only when everything reads them as floats.
+    public bool Float => Type == T.F || (Type == null && Uses.Count > 0 && Uses.All(e => e.Required == T.F));
 }
 
 // The operand and source component of a leaf read, to print it again.
