@@ -1,0 +1,99 @@
+namespace ShaderLoader.Edits;
+
+// The edits one mod makes to a game shader (or a family of them), as the builder applies them: the mod's own HLSL and
+// inputs, edits of the programs a filter accepts, and variants of programs with more keywords.
+public sealed class EditSet : IShaderEdits
+{
+    private sealed class Step
+    {
+        public Func<ProgramInfo, bool> Filter;
+        public Action<Program> Edit;
+        public string[] Keywords; // null: an edit of the program itself
+    }
+
+    private readonly SetParts _parts = new SetParts();
+    private readonly List<Step> _steps = new List<Step>();
+
+    public EditSet(string id, params string[] shaders)
+    {
+        _parts.Id = id;
+        Shaders = shaders;
+    }
+
+    public string Id => _parts.Id;
+
+    public IReadOnlyList<string> Shaders { get; }
+
+    // The mod's functions and statics, placed before the game's code.
+    public EditSet Prelude(string hlsl)
+    {
+        _parts.Prelude.Add(hlsl);
+        return this;
+    }
+
+    // A new input in a constant buffer of the mod's own; count > 0 makes it an array. Not added where the program has it.
+    public EditSet Input(string type, string name, int count = 0)
+    {
+        _parts.Inputs.Add((type, name, count));
+        return this;
+    }
+
+    // A new texture at a free register, read without a sampler (Load) or with one the program has.
+    public EditSet Texture(string type, string name)
+    {
+        _parts.Textures.Add((type, name));
+        return this;
+    }
+
+    public EditSet Edit(Func<ProgramInfo, bool> filter, Action<Program> edit)
+    {
+        _steps.Add(new Step { Filter = filter, Edit = edit });
+        return this;
+    }
+
+    // Each accepted program, after the edits, as a new program with its keywords and these.
+    public EditSet Variant(Func<ProgramInfo, bool> filter, string[] keywords, Action<Program> edit)
+    {
+        _steps.Add(new Step { Filter = filter, Edit = edit, Keywords = keywords });
+        return this;
+    }
+
+    public IEnumerable<EditedProgram> Apply(IReadOnlyList<SourceProgram> programs)
+    {
+        string shader = programs.Select(p => p.Shader).FirstOrDefault(s => s.Length > 0) ?? string.Join(" ", Shaders);
+        var infos = programs.Select(p => new ProgramInfo(shader, p.Program)).ToList();
+        foreach (Step step in _steps)
+        {
+            if (!infos.Any(step.Filter))
+            {
+                throw new EditException($"shader '{shader}': {(step.Keywords == null ? "an edit" : "a variant")} accepts none of its {infos.Count} programs");
+            }
+        }
+        var result = new List<EditedProgram>();
+        for (int i = 0; i < programs.Count; i++)
+        {
+            var edits = _steps.Where(s => s.Keywords == null && s.Filter(infos[i])).ToList();
+            var variants = _steps.Where(s => s.Keywords != null && s.Filter(infos[i])).ToList();
+            if (edits.Count + variants.Count == 0)
+            {
+                continue;
+            }
+            Program program = Program.Create(infos[i], programs[i], new EditPlan(_parts));
+            foreach (Step s in edits)
+            {
+                s.Edit(program);
+            }
+            if (edits.Count > 0)
+            {
+                result.Add(new EditedProgram(programs[i].Program, program.Write()));
+            }
+            foreach (Step s in variants)
+            {
+                Program clone = program.Clone();
+                s.Edit(clone);
+                result.Add(new EditedProgram(programs[i].Program, clone.Write(), s.Keywords));
+            }
+        }
+        return result;
+    }
+}

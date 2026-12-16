@@ -27,9 +27,9 @@ public interface IWriteHooks
     bool ZeroTexture(string name);
 
     // Whether an operand has a replaced read, and its float text with the operand's modifiers applied, or null when the
-    // read of this source component is not replaced. game is the unmodified float read.
+    // read at this position (the destination component the printer asks for) is not replaced. game is the unmodified read.
     bool Touches(int inst, int operand);
-    string Read(int inst, int operand, int comp, string game, bool abs, bool neg);
+    string Read(int inst, int operand, int position, string game, bool abs, bool neg);
 
     // Whether a value computed inside the instruction is replaced; comp is -1 for a result shared by all components.
     bool Touched(int inst, int comp);
@@ -39,5 +39,5 @@ public interface IWriteHooks
     IEnumerable<string> After(int pos);
 
     // Variables declared at the top of run().
-    IEnumerable<string> Locals();
+    IEnumerable<string> Locals(DxbcToHlsl code);
 }

@@ -7,6 +7,8 @@ namespace ShaderLoader.Decompile;
 // What the graph reads of the decompiler: the instructions and the names the printer gives their operands.
 public partial class DxbcToHlsl
 {
+    internal static string[] Components => Swz;
+
     internal IReadOnlyList<SHDRInstruction> Instructions => _shdr.shaderInstructions;
 
     internal IReadOnlyList<Element> Outputs => _outputs;
@@ -61,4 +63,12 @@ public partial class DxbcToHlsl
     internal bool HasResource(string name) => _res.Values.Any(r => r.Name == name);
 
     internal static string Identifier(string name) => Ident(name);
+
+    // A leaf operand's float read at a position, as the printer writes it (with the active hooks).
+    internal string ReadText(SHDRInstructionOperand op, int position) => SrcBase(op, new[] { position }, T.F);
+
+    // The literal of a constant of these bits.
+    internal static string ConstantText(uint bits, T t) => Literal(bits, t);
+
+    internal static string Cast(string expr, T from, T to) => Convert(expr, from, to);
 }

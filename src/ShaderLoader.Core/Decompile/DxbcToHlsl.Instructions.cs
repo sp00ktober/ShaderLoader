@@ -162,7 +162,7 @@ public partial class DxbcToHlsl
         return parts.Count == 1 ? parts[0] : $"{TypeOf(type, comps.Length)}({string.Join(", ", parts)})";
     }
 
-    private static bool Test(SHDRInstruction inst) => ((inst.tokens[0] >> 18) & 1) == 1; // _nz
+    internal static bool Test(SHDRInstruction inst) => ((inst.tokens[0] >> 18) & 1) == 1; // _nz
 
     private string Cond(SHDRInstruction inst, SHDRInstructionOperand op) =>
         $"{Src(op, new[] { 0 }, T.U)} {(Test(inst) ? "!=" : "==")} 0u";

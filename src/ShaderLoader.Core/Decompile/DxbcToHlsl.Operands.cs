@@ -87,7 +87,7 @@ public partial class DxbcToHlsl
         }
         for (int k = 0; k < comps.Length; k++)
         {
-            string text = _hooks.Read(_cur, index, sel[k], SrcBase(op, new[] { comps[k] }, T.F), abs, neg);
+            string text = _hooks.Read(_cur, index, comps[k], SrcBase(op, new[] { comps[k] }, T.F), abs, neg);
             if (text == null)
             {
                 run.Add(comps[k]);
@@ -100,7 +100,7 @@ public partial class DxbcToHlsl
         return parts.Count == 1 ? parts[0] : $"{TypeOf(t, comps.Length)}({string.Join(", ", parts)})";
     }
 
-    private static (bool Abs, bool Neg) Modifiers(SHDRInstructionOperand op)
+    internal static (bool Abs, bool Neg) Modifiers(SHDRInstructionOperand op)
     {
         int mod = op.extended && (op.extendedData & 0x3f) == 1 ? (op.extendedData >> 6) & 3 : 0;
         return ((mod & 2) != 0, (mod & 1) != 0);

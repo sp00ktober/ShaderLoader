@@ -1,6 +1,13 @@
 using ShaderLoader;
 
-const string Usage = "usage: ShaderLoader.Cli dump <game data dir> <out dir> <shader name>... | --list";
+const string Usage = "usage: ShaderLoader.Cli dump <game data dir> <out dir> <shader name>... | --list\n"
+    + "       ShaderLoader.Cli graph <game data dir> <names file> <out tsv>\n"
+    + "       ShaderLoader.Cli identity <game data dir> <names file> <out dir> <sample size>\n"
+    + "       ShaderLoader.Cli queries <game data dir> <out file>";
+if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "queries"))
+{
+    return Corpus.Run(args);
+}
 if (args.Length < 4 || args[0] != "dump")
 {
     Console.Error.WriteLine(Usage);

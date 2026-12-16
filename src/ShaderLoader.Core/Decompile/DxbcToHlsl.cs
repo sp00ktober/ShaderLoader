@@ -180,7 +180,7 @@ public partial class DxbcToHlsl
         {
             sb.AppendLine($"    uint4 x{x.Key}[{x.Value.Count}];");
         }
-        foreach (string local in hooks?.Locals() ?? Enumerable.Empty<string>())
+        foreach (string local in hooks?.Locals(this) ?? Enumerable.Empty<string>())
         {
             sb.AppendLine("    " + local);
         }
