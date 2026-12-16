@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks ShaderBlob offline: replaces a game shader's programs with compiled ones and reads them back. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
+    <None Include="../../template/shaderloader-template.bundle" Link="shaderloader-template.bundle" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
