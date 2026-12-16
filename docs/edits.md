@@ -21,7 +21,12 @@ new EditSet("my.mod", "Game/Shader A", "Game/Shader B")       // one set may ser
 ```
 - `Edit` runs on every program the filter accepts; a filter that accepts none throws.
 - `Variant` clones each accepted program for its keywords plus the added ones, after the set's `Edit`s ran on it.
-- `Is(stage, lightMode, keywords...)`: the program has at least these keywords.
+- `Is(stage, lightMode, keywords...)`: the program has at least these keywords. A pass has a program per keyword set, so
+  `"DIRECTIONAL"` also accepts those with more keywords, such as the instanced ones.
+- Inputs are found in the compiled code, so a prelude may declare its own too, in a cbuffer of its own name. Never outside
+  a cbuffer: those land in `$Globals`, which is the game's.
+- A `SHADOWS_SCREEN` variant of an extra-light pass needs the pixel stage only, unless it reads an interpolant that only
+  Unity's own shadow vertex program writes. Details of Unity's side: `unity-shader-format.md`.
 
 ## The program as a graph
 Values are scalars in static single assignment form, taken from the instruction list:
@@ -36,6 +41,8 @@ Values are scalars in static single assignment form, taken from the instruction 
 ### Queries
 | Query | Result |
 |---|---|
+| `p.Interpolant(semantic)` | the stage input of that semantic, also one the game's code does not read, such as `SV_POSITION` |
+| `p.Values(kind)` | every value of a kind |
 | `p.Dots(input)` | every dot product with `input` as one side: the result, `Other` (the other side without its sign) and `Sign` |
 | `p.Factors(input)` | every value multiplied by `input` |
 | `v.Leaves` | the names of all leaves the value depends on |
@@ -60,7 +67,11 @@ Values are scalars in static single assignment form, taken from the instruction 
 | `p.Entry(hlsl)` | the statement `main()` runs instead of `run();` |
 | `p.Covers(inputs...)` | throws unless every path from these inputs to an output or a discard passes a replaced value |
 
-An arg must be computed on every path before the place that uses it; otherwise the call throws.
+- An arg must be computed on every path before the place that uses it, and be stored by the game (a product inside a `mad`
+  is not). Only floats can be replaced. Otherwise the call throws.
+- A single use can't be replaced at an `if`/`else` join, in an index, or where several values share one read, such as
+  texture coordinates: replace the value.
+- `Covers` counts replaced values only, not `Read` and `Zero`.
 
 ## Several suns in one pass
 `run()` may be called more than once, so a loop over suns needs nothing special. The prelude makes the sun's inputs statics

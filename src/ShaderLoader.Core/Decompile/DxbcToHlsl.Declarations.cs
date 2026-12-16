@@ -105,6 +105,13 @@ public partial class DxbcToHlsl
         _ => "",
     };
 
+    // The names of what the program binds but Unity's parameters do not list. Inputs.Add leaves those to the game.
+    public static string UnlistedBuffer(int slot) => $"CB{slot}";
+
+    public static string UnlistedTexture(int slot) => $"t{slot}";
+
+    public static string UnlistedSampler(int slot) => $"s{slot}";
+
     private void AddCBuffer(int slot, int size)
     {
         var cb = new CBuffer { Slot = slot, Size = size };
@@ -113,7 +120,7 @@ public partial class DxbcToHlsl
         if (unity == null)
         {
             cb.Raw = true;
-            cb.Name = $"CB{slot}";
+            cb.Name = UnlistedBuffer(slot);
         }
         else
         {
@@ -145,13 +152,13 @@ public partial class DxbcToHlsl
             return Ident(tex.Name);
         }
         BufferBinding? buf = _params.Buffers.FirstOrDefault(p => p.Index == slot);
-        return buf != null ? Ident(buf.Name) : $"t{slot}";
+        return buf != null ? Ident(buf.Name) : UnlistedTexture(slot);
     }
 
     private string SamplerName(int slot)
     {
         TextureParameter? tex = _params.TextureParameters.FirstOrDefault(p => p.SamplerIndex == slot);
-        return tex != null ? Ident("sampler" + tex.Name) : $"s{slot}";
+        return tex != null ? Ident("sampler" + tex.Name) : UnlistedSampler(slot);
     }
 
     private static string Ident(string name)

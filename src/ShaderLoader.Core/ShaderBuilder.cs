@@ -155,7 +155,7 @@ public sealed class ShaderBuilder : IDisposable
     {
         var sw = Stopwatch.StartNew();
         var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
-        var edited = edits.Apply(blob.PassPrograms().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version))).ToList()).ToList();
+        var edited = edits.Apply(blob.PassPrograms().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version), name)).ToList()).ToList();
         Timings.Add((name, -1, "all", "edit", sw.Elapsed.TotalMilliseconds));
         return edited;
     }

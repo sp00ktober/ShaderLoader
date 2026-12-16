@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ShaderLoader.Decompile;
 using USCSandbox.Processor;
 
 namespace ShaderLoader;
@@ -26,8 +27,8 @@ public static class Inputs
         // The decompiled code declares a Unity buffer as <name without $>_ at its register, so the register says which one it is.
         var bound = known.ConstBindings.FirstOrDefault(b => b.Index == cb.BindPoint);
         string name = bound != null ? bound.Name : cb.Name;
-        if (bound == null && cb.Name == $"CB{cb.BindPoint}")
-            return false; // the decompiler's name for a buffer the game's metadata does not list: the game's own, unbound
+        if (bound == null && cb.Name == DxbcToHlsl.UnlistedBuffer(cb.BindPoint))
+            return false;
         if (bound == null)
         {
             if (known.ConstBindings.Any(b => b.Name == name))
@@ -95,7 +96,7 @@ public static class Inputs
                 return false;
             case Rdef.InputTexture when r.Dimension != Rdef.DimBuffer:
             {
-                if (known.TextureParameters.Any(t => t.Index == r.BindPoint) || r.Name == $"t{r.BindPoint}") // t#: as the decompiler names an unlisted one
+                if (known.TextureParameters.Any(t => t.Index == r.BindPoint) || r.Name == DxbcToHlsl.UnlistedTexture(r.BindPoint))
                     return false;
                 if (known.TextureParameters.Any(t => t.Name == r.Name))
                     throw new InvalidOperationException($"texture '{r.Name}' is at t{r.BindPoint}, the game's metadata has it elsewhere");
@@ -111,7 +112,7 @@ public static class Inputs
             case Rdef.InputStructured:
             case Rdef.InputByteAddress:
             {
-                if (known.Buffers.Any(b => b.Index == r.BindPoint) || r.Name == $"t{r.BindPoint}")
+                if (known.Buffers.Any(b => b.Index == r.BindPoint) || r.Name == DxbcToHlsl.UnlistedTexture(r.BindPoint))
                     return false;
                 if (known.Buffers.Any(b => b.Name == r.Name))
                     throw new InvalidOperationException($"buffer '{r.Name}' is at t{r.BindPoint}, the game's metadata has it elsewhere");
@@ -120,7 +121,7 @@ public static class Inputs
             }
             case Rdef.InputSampler:
             {
-                bool paired = rdef.Resources.Any(t => t.Type == Rdef.InputTexture && "sampler" + t.Name == r.Name) || r.Name == $"s{r.BindPoint}";
+                bool paired = rdef.Resources.Any(t => t.Type == Rdef.InputTexture && "sampler" + t.Name == r.Name) || r.Name == DxbcToHlsl.UnlistedSampler(r.BindPoint);
                 if (!paired && !known.TextureParameters.Any(t => t.SamplerIndex == r.BindPoint) && !known.Samplers.Any(s => s.BindPoint == r.BindPoint))
                     throw new NotSupportedException($"sampler '{r.Name}': only samplers named sampler<texture> are supported for new inputs");
                 return false;
