@@ -211,6 +211,34 @@ public partial class EditTests
         other.Replace("{0} * {1}", lit.Result);
     }));
 
+    private static ParamsBlob Tint() => new ParamsBlob().Float("_Tint", 0, 1, 4);
+
+    [TestMethod]
+    public void Interpolant()
+    {
+        Edited("Position", Tint(), p =>
+        {
+            var pos = p.Interpolant("sv_position");
+            Assert.AreEqual(4, pos.Count);
+            Assert.IsTrue(pos.IsInterpolant);
+            Assert.AreEqual("SV_POSITION", pos.Leaves.Single().ToUpperInvariant());
+            // The read component is the graph's own value, the others are made.
+            Assert.IsTrue(pos[0].Uses.Count > 0);
+            Assert.AreEqual(0, pos[1].Uses.Count);
+            Assert.AreEqual(3, p.Interpolant("TEXCOORD0").Count);
+        });
+        Edited("NoPosition", Tint(), p => Assert.AreEqual(4, p.Interpolant("SV_POSITION").Count));
+        StringAssert.Contains(Throws("Position", Tint(), p => p.Interpolant("COLOR0")).Message, "COLOR0");
+    }
+
+    [TestMethod]
+    public Task ReplaceWithAnUnreadInterpolant() => Snapshot(Edited("NoPosition", Tint(), p =>
+    {
+        var pos = p.Interpolant("SV_POSITION");
+        p.Values(ValueKind.Mul).Where(v => v.Leaves.Contains("_Tint"))[0]
+            .Replace("{0} + {1} * 0.001 + {2} * 0.002", pos[0], pos[1]);
+    }));
+
     [TestMethod]
     public Task ReplaceUseAtAnOutput() => Snapshot(Edited("Light", Light(), p =>
     {

@@ -112,4 +112,6 @@ internal sealed class Graph
 {
     public readonly List<Node> Nodes = new List<Node>();
     public readonly List<Edge> Sinks = new List<Edge>();
+    // Stage input components the program's code never reads, made by Program.Interpolant; they have no uses.
+    public readonly Dictionary<(string, int), Node> Unread = new Dictionary<(string, int), Node>();
 }
