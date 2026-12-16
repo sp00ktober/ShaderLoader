@@ -51,9 +51,10 @@ A variant of source (keywords K) with added keywords A needs, as Unity's own bui
 2. a new entry: the source's entry with the keyword list K + A (sorted) and the new DXBC;
 3. in every tier that lists the source, in this pass and stage: a slot after it with the new entry, the source's slot's keyword
    indices plus those of A (ascending), the source's requirements and type (Unity's own SHADOWS_SCREEN programs have more
-   requirement bits; not needed on D3D11), and the parameter entry for it;
-4. the indices of A in the stage's `m_SerializedKeywordStateMask` (ascending). Without it the keyword is masked out and Unity
-   selects the source. A stage that gets no variant needs no change: its lookup masks the keyword away and finds its source.
+   requirement bits; the game ran with the source's), and the parameter entry for it;
+4. the indices of A in the stage's `m_SerializedKeywordStateMask` (ascending), as Unity's own build has every keyword of the
+   stage's pragmas (what Unity does without it: not tried). A stage that gets no variant needs no change: its mask lacks the
+   keyword and it keeps its program for the others (the game ran so).
 
 What a `SHADOWS_SCREEN` variant of a ForwardAdd `DIRECTIONAL` pixel program needs besides, checked in the game (variants.tsv of
 the harness, PBR Standard, an extra directional light with shadows): nothing. The pass's `SHADOWSUPPORT` tag and a variant in the
