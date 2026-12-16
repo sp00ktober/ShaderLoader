@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
 using ShaderLoader.Decompile;
+using ShaderLoader.Edits;
 
 namespace ShaderLoader;
 
@@ -18,7 +19,7 @@ public sealed class ShaderBuilder : IDisposable
     private readonly string _dataDir;
     private Dictionary<string, (AssetsFileInstance File, AssetFileInfo Info)> _byName;
 
-    // Per step: the shader, blob index (-1 for the decompile of all of it), stage, compiler DLL ("decompile") and time.
+    // Per step: the shader, blob index (-1 for the decompile of all of it), stage, compiler DLL ("decompile", "edit") and time.
     public readonly List<(string Shader, int Index, string Stage, string Compiler, double Ms)> Timings =
         new List<(string, int, string, string, double)>();
 
@@ -86,30 +87,45 @@ public sealed class ShaderBuilder : IDisposable
         return VariantFiles.Write(shader, new ShaderBlob(shader), UnityVersion(file), dir);
     }
 
-    // A bundle of the game shader named name with each D3D11 program compiled from edit(program, its decompiled HLSL); a
-    // null result keeps the game's program, a null edit compiles the decompile as it is. Throws when a program does not
-    // compile, so a shader is either all rebuilt or not at all.
-    public byte[] Build(string name, HlslCompiler compiler, Func<ShaderProgram, string, string> edit = null)
+    // A bundle of the game shader named name. Without edits every D3D11 program is compiled from its decompile; with them
+    // only the programs they change, and the rest keep the game's code. Throws when an edit does not fit or a program does
+    // not compile, so a shader is either all rebuilt or not at all.
+    public byte[] Build(string name, HlslCompiler compiler, IShaderEdits edits = null)
     {
         var (file, shader) = Read(name);
         var blob = new ShaderBlob(shader);
-        var hlsl = Decompile(name, file, shader, blob);
-        var sw = new Stopwatch();
-        foreach (var p in blob.Programs())
+        foreach (var p in edits == null ? Unedited(name, file, shader, blob) : Edited(name, file, blob, edits))
         {
-            string source = edit == null ? hlsl[p.Index] : edit(p, hlsl[p.Index]);
-            if (source == null)
-                continue;
-            uint flags = HlslCompiler.OptimizationLevel3 | (p.Strict ? HlslCompiler.IeeeStrictness : 0);
-            sw.Restart();
-            var code = compiler.Compile(source, "main", p.Target, flags, out var errors);
-            Timings.Add((name, p.Index, p.Stage, compiler.Dll, sw.Elapsed.TotalMilliseconds));
-            if (code == null)
-                throw new InvalidOperationException($"{name} program {p.Index} ({p.Stage}): {errors}");
-            blob.Replace(p.Index, code);
+            if (p.AddedKeywords.Length > 0)
+                throw new NotSupportedException("new variants");
+            blob.Replace(p.Source.Index, Compile(name, compiler, p));
         }
         blob.Write();
         return Bundle(file, shader);
+    }
+
+    private IEnumerable<EditedProgram> Unedited(string name, AssetsFileInstance file, AssetTypeValueField shader, ShaderBlob blob)
+    {
+        var hlsl = Decompile(name, file, shader, blob);
+        return blob.Programs().Select(p => new EditedProgram(p, hlsl[p.Index]));
+    }
+
+    private List<EditedProgram> Edited(string name, AssetsFileInstance file, ShaderBlob blob, IShaderEdits edits)
+    {
+        var sw = Stopwatch.StartNew();
+        var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
+        var edited = edits.Apply(blob.Programs().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version))).ToList()).ToList();
+        Timings.Add((name, -1, "all", "edit", sw.Elapsed.TotalMilliseconds));
+        return edited;
+    }
+
+    private byte[] Compile(string name, HlslCompiler compiler, EditedProgram p)
+    {
+        uint flags = HlslCompiler.OptimizationLevel3 | (p.Source.Strict ? HlslCompiler.IeeeStrictness : 0);
+        var sw = Stopwatch.StartNew();
+        var code = compiler.Compile(p.Hlsl, "main", p.Source.Target, flags, out var errors);
+        Timings.Add((name, p.Source.Index, p.Source.Stage, compiler.Dll, sw.Elapsed.TotalMilliseconds));
+        return code ?? throw new InvalidOperationException($"{name} program {p.Source.Index} ({p.Source.Stage}): {errors}");
     }
 
     // The template bundle with shader, read from file, in its place.

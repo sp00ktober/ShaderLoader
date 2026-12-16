@@ -15,24 +15,27 @@ public static class VariantWriter
         public bool Strict;
     }
 
-    // Throws NotSupportedException, KeyNotFoundException or InvalidOperationException when the program does not convert.
-    public static Converted Convert(AssetTypeValueField shader, ShaderProgram p, Func<int, byte[]> entry, UnityVersion version)
+    // The program's decompiler, ready to write.
+    public static DxbcToHlsl Open(ShaderProgram p, Func<int, byte[]> entry, UnityVersion version)
     {
         var sub = new ShaderSubProgram(new AssetsFileReader(new MemoryStream(entry(p.Index))), version);
         ShaderParams param = p.ParamBlob >= 0
             ? new ShaderParams(new AssetsFileReader(new MemoryStream(entry(p.ParamBlob))), version, true)
             : sub.ShaderParams;
         param.CombineCommon(p.Info);
-        var c = new Converted { Keywords = string.Join(" ", sub.GlobalKeywords.Concat(sub.LocalKeywords).OrderBy(k => k, StringComparer.Ordinal)) };
-        var dxbc = Bytecode.FromProgramData(sub.ProgramData, 0, sub.ProgramData.Length);
-        var conv = new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(dxbc)), param);
+        return new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(p.Dxbc)), param);
+    }
+
+    // Throws NotSupportedException, KeyNotFoundException or InvalidOperationException when the program does not convert.
+    public static Converted Convert(AssetTypeValueField shader, ShaderProgram p, Func<int, byte[]> entry, UnityVersion version)
+    {
+        var conv = Open(p, entry, version);
         string hlsl = conv.Write();
-        c.Target = conv.Target;
-        c.Strict = conv.Strict;
+        var c = new Converted { Keywords = string.Join(" ", p.Keywords.OrderBy(k => k, StringComparer.Ordinal)), Target = conv.Target, Strict = conv.Strict };
         var head = new StringBuilder();
         head.AppendLine($"// {shader["m_ParsedForm"]["m_Name"].AsString}, pass {p.Pass} '{p.PassName}' ({p.LightMode}), {c.Target}");
         head.AppendLine($"// keywords: {c.Keywords}");
-        head.AppendLine($"// dxbc {Bytecode.Hash(dxbc)}");
+        head.AppendLine($"// dxbc {p.Hash}");
         c.Hlsl = head + hlsl;
         return c;
     }
