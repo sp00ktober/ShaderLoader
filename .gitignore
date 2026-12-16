@@ -1,0 +1,9 @@
+bin/
+obj/
+runs/
+decompiler/usc/
+template/Library/
+template/Logs/
+template/Temp/
+template/UserSettings/
+.DS_Store
