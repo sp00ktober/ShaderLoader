@@ -102,6 +102,38 @@ public sealed class Program : ProgramInfo
     // Every value of this kind.
     public Found<Value> Values(ValueKind kind) => new Found<Value>(this, $"Values({kind})", G.Nodes.Where(n => n.Kind == kind && Live(n)).Select(n => Wrap(n)));
 
+    // The stage input of this semantic (case ignored), all its components: also one the game's code does not read, such
+    // as SV_POSITION. Throws when the program has no such input.
+    public Value Interpolant(string semantic)
+    {
+        var element = Code.InputOf(semantic);
+        if (element == null)
+        {
+            throw Fail($"Interpolant(\"{semantic}\"): the program has no such stage input");
+        }
+        var nodes = new List<Node>();
+        for (int comp = 0; comp < 4; comp++)
+        {
+            if ((element.Mask >> comp & 1) == 0)
+            {
+                continue;
+            }
+            Node n = G.Nodes.FirstOrDefault(x => x.Kind == ValueKind.Interpolant && x.Name == element.Semantic && x.Comp == comp);
+            if (n == null && !G.Unread.TryGetValue((element.Semantic, comp), out n))
+            {
+                n = new Node
+                {
+                    Id = G.Nodes.Count + G.Unread.Count, Kind = ValueKind.Interpolant, Name = element.Semantic, Comp = comp, Inst = -1,
+                    Type = element.SysValue == 9 || element.Format == 1 ? DxbcToHlsl.T.U : element.Format == 2 ? DxbcToHlsl.T.I : DxbcToHlsl.T.F,
+                };
+                n.Homes.Add(new Home { Inst = -1, Kind = 'v', Reg = element.Register, Comp = comp });
+                G.Unread[(element.Semantic, comp)] = n;
+            }
+            nodes.Add(n);
+        }
+        return Wrap(nodes.ToArray());
+    }
+
     // The number of scalar values of the graph.
     public int ValueCount => G.Nodes.Count;
 

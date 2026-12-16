@@ -26,6 +26,9 @@ public partial class DxbcToHlsl
     // The stage input element that holds component comp of input register reg; null when none does.
     internal Element InputAt(int reg, int comp) => _inputs.FirstOrDefault(e => e.Register == reg && (e.Mask >> comp & 1) == 1);
 
+    // The stage input element of this semantic (case ignored); null when the program has none.
+    internal Element InputOf(string semantic) => _inputs.FirstOrDefault(e => e.Register >= 0 && string.Equals(e.Semantic, semantic, StringComparison.OrdinalIgnoreCase));
+
     // The register of an input operand.
     internal int InputRegisterOf(SHDRInstructionOperand op)
     {
