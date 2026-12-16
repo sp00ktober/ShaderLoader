@@ -1,0 +1,76 @@
+uint msk(bool b) { return b ? 0xffffffffu : 0u; }
+uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }
+uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }
+uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }
+
+cbuffer Globals_ : register(b0)
+{
+    float4 _SunDir : packoffset(c0);
+    float4 _SunColor : packoffset(c1);
+    float4 _Sky : packoffset(c2);
+    float _Use : packoffset(c3);
+};
+
+void run();
+cbuffer SL_test_mod : register(b1)
+{
+    float4 _Suns[2];
+    float4 _Colors[2];
+};
+
+static bool gather;
+static float weight, sLit, sAmount, sNight = -1;
+static float4 sunDir, sunColor;
+static float3 sColor;
+float Lit(float x) { if (gather) { sLit += weight * x; return x; } return sLit; }
+float Amount(float x) { if (gather) { sAmount += weight * x; sColor += weight * x * sunColor.rgb; return x; } return min(sAmount, 1); }
+float Color(int i) { return gather ? sunColor[i] : sColor[i] / max(sAmount, 1e-6); }
+float Night(float x) { if (gather) { sNight = max(sNight, lerp(-1, x, sqrt(weight))); return x; } return sNight; }
+void Suns() {
+    gather = true;
+    [unroll] for (int k = 0; k < 2; k++) { weight = _Suns[k].w; sunDir = float4(_Suns[k].xyz, 0); sunColor = _Colors[k]; run(); }
+    gather = false;
+    run();
+}
+
+static float4 v0;
+static float4 v1;
+static uint4 o0;
+
+void run()
+{
+    uint4 r0 = 0;
+    uint4 r1 = 0;
+    uint3 s5_1 = asuint((sunColor).xyz);
+    s5_1.x = asuint(Color(0));
+    s5_1.y = asuint(Color(1));
+    s5_1.z = asuint(Color(2));
+    r0.xyz = asuint((asfloat(s5_1)) + (-_Sky.xyz));
+    r0.w = asuint(saturate(dot(v0.xyz, (sunDir).xyz)));
+    r0.w = asuint(Lit((asfloat(r0.w))));
+    r1.x = asuint((asfloat(r0.w)) * (asfloat(r0.w)));
+    r1.x = asuint(Amount((asfloat(r1.x))));
+    r1.x = asuint((asfloat(r1.x)) * _Use.x);
+    r0.xyz = asuint((asfloat(r1.xxx)) * (asfloat(r0.xyz)) + _Sky.xyz);
+    r1.x = asuint(dot(v1.xyz, (sunDir).xyz));
+    uint s11_1 = r1.x;
+    s11_1 = asuint(Night((asfloat(s11_1))));
+    r1.x = asuint(saturate((-(asfloat(s11_1))) + 0.1));
+    o0.xyz = asuint((asfloat(r0.xyz)) * (asfloat(r0.www)) + (asfloat(r1.xxx)));
+    o0.w = asuint((asfloat(r0.w)) + (asfloat(r1.x)));
+    return;
+}
+
+void main(
+    float3 in_TEXCOORD0 : TEXCOORD0,
+    float3 in_TEXCOORD1 : TEXCOORD1,
+    out float4 out_SV_Target0 : SV_Target0)
+{
+    v0 = 0;
+    v1 = 0;
+    v0.xyz = in_TEXCOORD0;
+    v1.xyz = in_TEXCOORD1;
+    o0 = 0;
+    Suns();
+    out_SV_Target0 = asfloat(o0.xyzw);
+}
