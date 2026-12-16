@@ -101,6 +101,9 @@ public sealed class Value
 
     public ValueKind Kind => Nodes[0].Kind;
 
+    // Where the value comes in the program's order of computation (of its first scalar).
+    public int Order => Nodes[0].Id;
+
     // The game computes it as a float: only such values can be replaced.
     public bool IsFloat => Nodes.All(n => n.Float);
 

@@ -1,0 +1,45 @@
+uint msk(bool b) { return b ? 0xffffffffu : 0u; }
+uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }
+uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }
+uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }
+
+cbuffer Globals_ : register(b0)
+{
+    float4 _LightDir : packoffset(c0);
+    float4 _LightColor : packoffset(c1);
+    float4 _Other : packoffset(c2);
+    float _Gain : packoffset(c3);
+};
+
+static float4 v0;
+static float4 v1;
+static uint4 o0;
+
+void run()
+{
+    uint4 r0 = 0;
+    r0.x = asuint(dot(-v1.xyz, _LightDir.xyz));
+    r0.x = asuint((asfloat(r0.x)) * _Gain.x);
+    uint pre_8 = asuint(dot(v0.xyz, _LightDir.xyz));
+    pre_8 = asuint((asfloat(pre_8)) * 0.5);
+    r0.y = asuint(saturate(asfloat(pre_8)));
+    r0.xyz = asuint((asfloat(r0.yyy)) * _LightColor.xyz + (asfloat(r0.xxx)));
+    r0.w = asuint(dot(_Other.xyz, _LightDir.xyz));
+    o0.xyz = asuint((asfloat(r0.www)) + (asfloat(r0.xyz)));
+    o0.w = 0x3f800000u;
+    return;
+}
+
+void main(
+    float3 in_TEXCOORD0 : TEXCOORD0,
+    float3 in_TEXCOORD1 : TEXCOORD1,
+    out float4 out_SV_Target0 : SV_Target0)
+{
+    v0 = 0;
+    v1 = 0;
+    v0.xyz = in_TEXCOORD0;
+    v1.xyz = in_TEXCOORD1;
+    o0 = 0;
+    run();
+    out_SV_Target0 = asfloat(o0.xyzw);
+}
