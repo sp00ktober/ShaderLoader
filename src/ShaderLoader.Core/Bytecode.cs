@@ -25,6 +25,19 @@ public static class Bytecode
         return dxbc;
     }
 
+    // The data offset and size of the chunk with this tag, or (-1, 0) when the container has none.
+    public static (int Offset, int Size) Chunk(byte[] dxbc, string tag)
+    {
+        int count = BitConverter.ToInt32(dxbc, 28);
+        for (int i = 0; i < count; i++)
+        {
+            int off = BitConverter.ToInt32(dxbc, 32 + 4 * i);
+            if (Encoding.ASCII.GetString(dxbc, off, 4) == tag)
+                return (off + 8, BitConverter.ToInt32(dxbc, off + 4));
+        }
+        return (-1, 0);
+    }
+
     // The SHDR or SHEX chunk's data offset.
     private static int Code(byte[] dxbc)
     {

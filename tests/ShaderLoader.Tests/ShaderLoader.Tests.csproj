@@ -8,6 +8,7 @@
     <PackageReference Include="Verify.MSTest" Version="28.*" />
     <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
     <Content Include="Dxbc/*.dxbc" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures/*.dxbc;Fixtures/study.bundle" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../template/shaderloader-template.bundle" Link="shaderloader-template.bundle" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

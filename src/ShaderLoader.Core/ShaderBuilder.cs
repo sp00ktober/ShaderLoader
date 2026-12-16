@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
+using USCSandbox.Processor;
 using ShaderLoader.Decompile;
 using ShaderLoader.Edits;
 
@@ -88,20 +89,60 @@ public sealed class ShaderBuilder : IDisposable
     }
 
     // A bundle of the game shader named name. Without edits every D3D11 program is compiled from its decompile; with them
-    // only the programs they change, and the rest keep the game's code. Throws when an edit does not fit or a program does
-    // not compile, so a shader is either all rebuilt or not at all.
-    public byte[] Build(string name, HlslCompiler compiler, IShaderEdits edits = null)
+    // only the programs they change, and the rest keep the game's code. An edited program replaces its source or, with added
+    // keywords, becomes a new variant next to it; inputs the compiled code binds and the program's parameters lack are added
+    // (see Inputs). Throws when an edit does not fit or a program does not compile, so a shader is either all rebuilt or not
+    // at all. The same call gives the same bytes.
+    public byte[] Build(string name, HlslCompiler compiler, IShaderEdits edits = null) =>
+        Build(name, p => Compile(name, compiler, p), edits);
+
+    // The same, with compile turning an edited program's HLSL into DXBC.
+    public byte[] Build(string name, Func<EditedProgram, byte[]> compile, IShaderEdits edits = null)
     {
         var (file, shader) = Read(name);
         var blob = new ShaderBlob(shader);
+        var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
         foreach (var p in edits == null ? Unedited(name, file, shader, blob) : Edited(name, file, blob, edits))
-        {
-            if (p.AddedKeywords.Length > 0)
-                throw new NotSupportedException("new variants");
-            blob.Replace(p.Source.Index, Compile(name, compiler, p));
-        }
+            Apply(blob, p, compile(p), version, edits != null);
         blob.Write();
         return Bundle(file, shader);
+    }
+
+    private static void Apply(ShaderBlob blob, EditedProgram p, byte[] dxbc, AssetRipper.Primitives.UnityVersion version, bool edited)
+    {
+        var rdef = edited ? Rdef.Read(dxbc) : null;
+        var made = new Dictionary<(int, SerializedProgramInfo), int>();
+        // The parameter entry for a place of the program: its own, or a copy with what the compiled code binds extra.
+        int ParamsFor(ProgramUse use)
+        {
+            if (rdef == null || use.ParamBlob < 0)
+                return use.ParamBlob;
+            if (!made.TryGetValue((use.ParamBlob, use.Info), out int index))
+            {
+                var bytes = blob.Entry(use.ParamBlob);
+                var known = new ShaderParams(new AssetsFileReader(new MemoryStream(bytes)), version, true);
+                known.CombineCommon(use.Info);
+                var own = ParamBlob.Read(bytes);
+                index = Inputs.Add(own, known, rdef) ? blob.AddEntry(own.Write(), use.ParamBlob) : use.ParamBlob;
+                made[(use.ParamBlob, use.Info)] = index;
+            }
+            return index;
+        }
+        if (p.AddedKeywords.Length > 0)
+        {
+            blob.AddVariant(p.Source, p.AddedKeywords, dxbc, ParamsFor);
+            return;
+        }
+        if (!edited)
+            blob.Replace(p.Source.Index, dxbc);
+        else
+            blob.Replace(p.Source, dxbc);
+        foreach (var use in blob.UsesOf(p.Source))
+        {
+            int index = ParamsFor(use);
+            if (index != use.ParamBlob)
+                blob.SetParams(use, index);
+        }
     }
 
     private IEnumerable<EditedProgram> Unedited(string name, AssetsFileInstance file, AssetTypeValueField shader, ShaderBlob blob)
@@ -114,7 +155,7 @@ public sealed class ShaderBuilder : IDisposable
     {
         var sw = Stopwatch.StartNew();
         var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
-        var edited = edits.Apply(blob.Programs().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version))).ToList()).ToList();
+        var edited = edits.Apply(blob.PassPrograms().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version))).ToList()).ToList();
         Timings.Add((name, -1, "all", "edit", sw.Elapsed.TotalMilliseconds));
         return edited;
     }
