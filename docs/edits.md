@@ -51,10 +51,11 @@ Values are scalars in static single assignment form, taken from the instruction 
 | `v.Chain(...)` | follows the only use, and stops before a value that is used more than once or (`constants: true`) that takes anything but constants and the value itself |
 | `a.Joins(b)` | the first values that depend on both, with how they combine: `Scale` (multiply, divide) or `Mix` (anything else) |
 | `x.Meets(input)` | whether the value ever flows into one that also depends on `input` |
+| `x.Reaches(value)` | whether the value flows into this one. Tells the uses of a shared value apart, where `Meets` is true for nearly all |
 | `x.Scales(input)` | all first joins with `input` are `Scale`; throws if some are and some are not |
 | `set.One()`, `set.Exactly(n)`, `set.Where(...)` | the set, checked |
 
-`Joins`, `Meets` and `Scales` work on a value and on a single use.
+`Joins`, `Meets`, `Reaches` and `Scales` work on a value and on a single use.
 
 ### Replacements
 | Call | Effect |
@@ -82,6 +83,10 @@ float Lit(float x) { if (gather) { lit += weight * x; return x; } return lit; }
 void Suns() { gather = true; [unroll] for (int k = 0; k < 4; k++) { sunDir = ...; weight = ...; run(); } gather = false; run(); }
 ```
 The compiler drops what a call does not need. `p.Covers("_SunDir")` proves that the last call depends on collected values only.
+
+Cost against a hand-written loop, measured on the atmosphere filling the screen (2026-12-16, one Mac, Microsoft's
+compiler): 0.10 ms more per frame with one sun, the same with four; two and three were not measured. The unrolled loop was
+the fastest form: a real loop was slower with four suns, a branch that skips empty slots slower with any number.
 
 ## Printing
 A program without edits prints exactly as before, so the proof that the unedited decompile renders like the game holds
