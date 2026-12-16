@@ -103,3 +103,42 @@ public class InputKindTests
         }
     }
 }
+
+[TestClass]
+public class InputRuleTests
+{
+    // What the decompiler calls a buffer, texture and sampler the game's metadata does not list stays the game's.
+    [TestMethod]
+    public void UnlistedResourcesAreTheGames()
+    {
+        var rdef = new Rdef();
+        var raw = new Rdef.ConstantBuffer { Name = "CB3", BindPoint = 3, Size = 64 };
+        raw.Variables.Add(new Rdef.Variable { Name = "cb3", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Elements = 4, Offset = 0 });
+        rdef.Buffers.Add(raw);
+        rdef.Resources.Add(new Rdef.Resource { Name = "t5", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 5 });
+        rdef.Resources.Add(new Rdef.Resource { Name = "t6", Type = Rdef.InputStructured, Dimension = Rdef.DimBuffer, BindPoint = 6 });
+        rdef.Resources.Add(new Rdef.Resource { Name = "s2", Type = Rdef.InputSampler, BindPoint = 2 });
+        var own = new ParamBlob { Version = 0x0C0A75BA };
+        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
+        var known = new ParamsBlob().Build();
+        Assert.IsFalse(Inputs.Add(own, known, rdef));
+        Assert.AreEqual(1, own.Buffers.Count);
+        Assert.AreEqual(0, own.Bindings.Count);
+    }
+
+    [TestMethod]
+    public void MemberOfAnotherOffsetOrRegisterThrows()
+    {
+        var own = new ParamBlob { Version = 0x0C0A75BA };
+        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
+        var known = new ParamsBlob().Float("_Tint", 32, 1, 4).Texture("_MainTex", 0, 0).Build();
+        var moved = new Rdef();
+        var cb = new Rdef.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
+        cb.Variables.Add(new Rdef.Variable { Name = "_Tint", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Offset = 48 });
+        moved.Buffers.Add(cb);
+        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, moved));
+        var texture = new Rdef();
+        texture.Resources.Add(new Rdef.Resource { Name = "_MainTex", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 3 });
+        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, texture));
+    }
+}
