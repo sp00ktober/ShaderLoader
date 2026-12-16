@@ -22,6 +22,8 @@ public partial class EditTests
 
     private static ParamsBlob Mixed() => new ParamsBlob().Float("_K", 0, 1, 4);
 
+    private static ParamsBlob Suns() => new ParamsBlob().Float("_SunDir", 0, 1, 4).Float("_SunColor", 16, 1, 4).Float("_Sky", 32, 1, 4).Float("_Use", 48);
+
     private static SourceProgram Source(string name, ParamsBlob blob, string[] keywords = null)
     {
         byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".dxbc"));
@@ -266,6 +268,65 @@ public partial class EditTests
         CollectionAssert.AreEqual(new[] { "SHADOWS_SCREEN" }, result[1].AddedKeywords);
         Assert.IsFalse(result[0].Hlsl.Contains("0.25"));
         return Snapshot(result[0].Hlsl + "\n// ---- variant\n" + result[1].Hlsl);
+    }
+
+    // ---- Reaching
+
+    [TestMethod]
+    public void Reaches()
+    {
+        Edited("Suns", Suns(), p =>
+        {
+            var lit = p.Dots("_SunDir").Where(d => d.Other.Leaves.Contains("TEXCOORD0")).One().Result;
+            var night = p.Dots("_SunDir").Where(d => d.Other.Leaves.Contains("TEXCOORD1")).One().Result;
+            var amount = p.Factors("_Use").One();
+            Assert.IsTrue(lit.Reaches(amount));
+            Assert.IsFalse(amount.Reaches(lit));
+            Assert.IsFalse(night.Reaches(amount));
+            Assert.IsTrue(lit.Uses.Any(u => u.Reaches(amount)));
+            Assert.IsFalse(night.Uses.Any(u => u.Reaches(amount)));
+            Assert.IsTrue(lit.Reaches(lit));
+        });
+    }
+
+    // ---- The pattern of a sun loop: run() once per sun, collecting each per-sun term, and once more with the combined ones
+
+    [TestMethod]
+    public Task SunLoopOverTwoRuns()
+    {
+        const string prelude = @"
+static bool gather;
+static float weight, sLit, sAmount, sNight = -1;
+static float4 sunDir, sunColor;
+static float3 sColor;
+float Lit(float x) { if (gather) { sLit += weight * x; return x; } return sLit; }
+float Amount(float x) { if (gather) { sAmount += weight * x; sColor += weight * x * sunColor.rgb; return x; } return min(sAmount, 1); }
+float Color(int i) { return gather ? sunColor[i] : sColor[i] / max(sAmount, 1e-6); }
+float Night(float x) { if (gather) { sNight = max(sNight, lerp(-1, x, sqrt(weight))); return x; } return sNight; }
+void Suns() {
+    gather = true;
+    [unroll] for (int k = 0; k < 2; k++) { weight = _Suns[k].w; sunDir = float4(_Suns[k].xyz, 0); sunColor = _Colors[k]; run(); }
+    gather = false;
+    run();
+}";
+        var set = Set().Prelude(prelude).Input("float4", "_Suns", 2).Input("float4", "_Colors", 2).Edit(p => true, p =>
+        {
+            var lit = p.Dots("_SunDir").Where(d => d.Other.Leaves.Contains("TEXCOORD0")).One().Result;
+            var up = p.Dots("_SunDir").Where(d => d.Other.Leaves.Contains("TEXCOORD1")).One().Result;
+            var amount = p.Factors("_Use").One();
+            var colors = p.Values(ValueKind.Input).Where(v => v.Leaves.Contains("_SunColor")).OrderBy(v => v.Order).ToList();
+            Assert.AreEqual(3, colors.Count);
+            p.Read("_SunDir", "sunDir");
+            p.Read("_SunColor", "sunColor");
+            lit.Replace("Lit({0})");
+            amount.Replace("Amount({0})");
+            for (int i = 0; i < 3; i++)
+                colors[i].Replace(colors[i].Uses.Exactly(1).ToList(), $"Color({i})");
+            up.Replace(up.Uses.ToList(), "Night({0})");
+            p.Entry("Suns();");
+            p.Covers("_SunDir", "_SunColor");
+        });
+        return Snapshot(set.Apply(new[] { Source("Suns", Suns()) }).Single().Hlsl);
     }
 
     // ---- Covers

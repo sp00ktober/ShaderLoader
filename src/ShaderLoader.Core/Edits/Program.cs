@@ -202,6 +202,9 @@ public sealed class Program : ProgramInfo
         return seen;
     }
 
+    // Whether every value of to is, or is computed from, a value of from.
+    internal bool Reaches(IEnumerable<Node> from, IEnumerable<Node> to) => to.All(Downstream(from).Contains);
+
     // The first values that depend on both sets of values, and how they combine them.
     internal Found<Join> Joins(IEnumerable<Node> a, IEnumerable<Node> b, string query)
     {

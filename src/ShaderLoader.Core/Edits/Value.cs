@@ -78,6 +78,9 @@ public sealed class Use
 
     public bool Scales(string input) => P.Scales(Joins(input));
 
+    // The user of this use is, or flows into, the value; a sink reaches nothing.
+    public bool Reaches(Value other) => E.To != null && P.Reaches(UserNodes(), other.Nodes);
+
     internal Node[] UserNodes() => E.To == null ? new Node[0] : new[] { E.To };
 
     public override string ToString() => E.To == null ? $"use by {E.Sink}" : $"use {E.Operand} of {E.To.Kind}";
@@ -142,6 +145,10 @@ public sealed class Value
     public bool Meets(string input) => Joins(input).Count > 0;
 
     public bool Scales(string input) => P.Scales(Joins(input));
+
+    // The value is, or flows into, every value of other: a plain data-flow test, unlike Meets, which also holds when the
+    // two only join later.
+    public bool Reaches(Value other) => P.Reaches(Nodes, other.Nodes);
 
     // The value becomes expr for all its uses: {0} is the game's value, {1}... the args. The arguments must be computed
     // before it, on every path.
