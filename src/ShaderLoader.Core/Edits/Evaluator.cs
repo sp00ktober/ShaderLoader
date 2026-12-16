@@ -59,17 +59,8 @@ internal static class Evaluator
 
     private static Val Mask(bool b) => Val.Bits(b ? 0xffffffffu : 0u);
 
-    public static List<KeyValuePair<Node, double>> Nodes(Graph g, int seed)
+    public static Dictionary<string, double> Run(Graph g, int seed, out bool unknown)
     {
-        Run(g, seed, out _, out var all);
-        return all;
-    }
-
-    public static Dictionary<string, double> Run(Graph g, int seed, out bool unknown) => Run(g, seed, out unknown, out _);
-
-    private static Dictionary<string, double> Run(Graph g, int seed, out bool unknown, out List<KeyValuePair<Node, double>> all)
-    {
-        all = new List<KeyValuePair<Node, double>>();
         unknown = false;
         var value = new Dictionary<Node, Val>();
         foreach (Node n in g.Nodes)
@@ -127,7 +118,6 @@ internal static class Evaluator
             }
             value[n] = r.Value;
         }
-        all = g.Nodes.Select(n => new KeyValuePair<Node, double>(n, value[n].AsFloat)).ToList();
         var result = new Dictionary<string, double>();
         var counts = new Dictionary<string, int>();
         double discards = 0;

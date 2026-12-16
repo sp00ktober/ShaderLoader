@@ -174,7 +174,7 @@ internal sealed class EditPlan : IWriteHooks
             case SiteKind.Stage:
                 return new Place { Key = (1, e.Site.Inst, e.Site.Comp, (int)e.Site.Role), Inst = e.Site.Inst, Region = e.Region, Inline = true, Site = e.Site };
             case SiteKind.Exit:
-                return new Place { Key = (3, _uses.Count + Owner.G.Sinks.IndexOf(e), 0, 0), Inst = int.MaxValue, Region = null, Site = e.Site };
+                return new Place { Key = (3, Owner.G.Sinks.IndexOf(e), 0, 0), Inst = int.MaxValue, Region = null, Site = e.Site };
             default:
                 throw Owner.Fail("Replace: a use at a join of if/else branches or in an index can't be replaced alone; replace the value instead");
         }

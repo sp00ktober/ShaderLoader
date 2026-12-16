@@ -5,7 +5,7 @@ const string Usage = "usage: ShaderLoader.Cli dump <game data dir> <out dir> <sh
     + "       ShaderLoader.Cli identity <game data dir> <names file> <out dir> <sample size>\n"
     + "       ShaderLoader.Cli canon <base dir> <dir>...\n"
     + "       ShaderLoader.Cli queries <game data dir> <out file>";
-if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "queries" || args[0] == "canon" || args[0] == "where" || args[0] == "values" || args[0] == "prefix" || args[0] == "novel" || args[0] == "tree"))
+if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "queries" || args[0] == "canon"))
 {
     return Corpus.Run(args);
 }

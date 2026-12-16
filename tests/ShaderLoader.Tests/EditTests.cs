@@ -212,6 +212,17 @@ public partial class EditTests
     }));
 
     [TestMethod]
+    public Task ReplaceUseAtAnOutput() => Snapshot(Edited("Light", Light(), p =>
+    {
+        var add = p.Values(ValueKind.Add).Last();
+        add.Replace(add.Uses.Where(u => u.Sink == SinkKind.Output).Take(1), "{0} * 2.0");
+    }));
+
+    [TestMethod]
+    public Task ReplaceAConstantStoredToAnOutput() => Snapshot(Edited("Light", Light(), p =>
+        p.Values(ValueKind.Constant).Single(v => v.IsFloat).Replace("0.5")));
+
+    [TestMethod]
     public Task ReadAndZero() => Snapshot(Edited("Light", Light(), p =>
     {
         p.Read("_Gain", "3.0");

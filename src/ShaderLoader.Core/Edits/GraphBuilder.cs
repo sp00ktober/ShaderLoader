@@ -827,7 +827,7 @@ internal sealed class GraphBuilder
             {
                 if ((e.Mask >> c & 1) == 1)
                 {
-                    Sink(State('o', e.Register, 0, c), SinkKind.Output, e.Semantic, exit, T.U, new Home { Inst = _ord, Kind = 'o', Reg = e.Register, Comp = c });
+                    Sink(State('o', e.Register, 0, c), SinkKind.Output, e.Semantic, exit, e.Format == 3 ? T.F : T.U, new Home { Inst = _ord, Kind = 'o', Reg = e.Register, Comp = c });
                 }
             }
         }

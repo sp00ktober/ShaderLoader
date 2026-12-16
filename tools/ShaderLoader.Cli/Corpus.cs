@@ -23,63 +23,6 @@ internal static class Corpus
 
     public static int Run(string[] args)
     {
-        if (args[0] == "tree")
-        {
-            ShaderParams blank = new ShaderParams(new AssetsFileReader(new MemoryStream(new byte[12])), UnityVersion.Parse("2022.3.62f3"), true);
-            Console.WriteLine(Equivalence.Tree(new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(File.ReadAllBytes(args[1]))), blank), args[2], int.Parse(args[3], CultureInfo.InvariantCulture)));
-            return 0;
-        }
-        if (args[0] == "prefix")
-        {
-            // prefix <data> <names> <sample size> <program id> <kind> <steps> <out dir>
-            using var games = new ShaderBuilder(args[1], File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "shaderloader-template.bundle")));
-            List<Entry> sample = Sample(Programs(games, File.ReadAllLines(args[2])), int.Parse(args[3], CultureInfo.InvariantCulture));
-            Entry e = sample[int.Parse(args[4], CultureInfo.InvariantCulture)];
-            var kind = (ValueKind)Enum.Parse(typeof(ValueKind), args[5]);
-            int steps = int.Parse(args[6], CultureInfo.InvariantCulture);
-            int total = 0;
-            Set(e, p => total = p.Values(kind).Count(v => v.IsFloat)).Apply(new[] { e.Source });
-            Directory.CreateDirectory(args[7]);
-            var rows = new List<string> { VariantFiles.Header };
-            for (int j = 0; j <= steps; j++)
-            {
-                int n = total * j / steps;
-                string hlsl = Set(e, p =>
-                {
-                    foreach (Value v in p.Values(kind).Where(v => v.IsFloat).Take(n).ToList())
-                    {
-                        v.Replace("{0}");
-                    }
-                }).Apply(new[] { e.Source }).Single().Hlsl;
-                File.WriteAllText(Path.Combine(args[7], $"{j}.hlsl"), hlsl);
-                ShaderProgram p0 = e.Program;
-                rows.Add(string.Join("\t", j, p0.SubShader, p0.Pass, p0.PassName, p0.LightMode, p0.Stage, p0.Target, p0.Strict ? "1" : "0", string.Join(" ", p0.Keywords), "", p0.Hash, "ok"));
-                Console.WriteLine($"{j}: first {n} of {total}");
-            }
-            File.WriteAllLines(Path.Combine(args[7], "variants.tsv"), rows);
-            return 0;
-        }
-        if (args[0] == "values")
-        {
-            ShaderParams blank = new ShaderParams(new AssetsFileReader(new MemoryStream(new byte[12])), UnityVersion.Parse("2022.3.62f3"), true);
-            DxbcToHlsl Open(string path) => new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(File.ReadAllBytes(path))), blank);
-            Console.WriteLine(Equivalence.Values(Open(args[1]), Open(args[2]), int.Parse(args[3], CultureInfo.InvariantCulture)));
-            return 0;
-        }
-        if (args[0] == "novel")
-        {
-            ShaderParams blank = new ShaderParams(new AssetsFileReader(new MemoryStream(new byte[12])), UnityVersion.Parse("2022.3.62f3"), true);
-            DxbcToHlsl Open(string path) => new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(File.ReadAllBytes(path))), blank);
-            Console.WriteLine(Equivalence.Novel(Open(args[1]), Open(args[2])));
-            return 0;
-        }
-        if (args[0] == "where")
-        {
-            ShaderParams blank = new ShaderParams(new AssetsFileReader(new MemoryStream(new byte[12])), UnityVersion.Parse("2022.3.62f3"), true);
-            DxbcToHlsl Open(string path) => new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(File.ReadAllBytes(path))), blank);
-            Console.WriteLine(Equivalence.Where(Open(args[1]), Open(args[2]), args[3]));
-            return 0;
-        }
         if (args[0] == "canon")
         {
             return Canon(args[1], args.Skip(2).ToArray());
@@ -150,7 +93,7 @@ internal static class Corpus
         return at < 0 ? e.Message : e.Message.Substring(at + 3);
     }
 
-    private static void Replace(IEnumerable<Value> values, Dictionary<string, int> tally, bool firstUse = false)
+    private static void Replace(IEnumerable<Value> values, Dictionary<string, int> tally, string expr = "{0}", bool firstUse = false)
     {
         foreach (Value v in values.ToList())
         {
@@ -169,11 +112,11 @@ internal static class Corpus
                         tally["skipped: no use"] = tally.GetValueOrDefault("skipped: no use") + 1;
                         continue;
                     }
-                    v.Replace(uses, "{0}");
+                    v.Replace(uses, expr);
                 }
                 else
                 {
-                    v.Replace("{0}");
+                    v.Replace(expr);
                 }
                 tally["replaced"] = tally.GetValueOrDefault("replaced") + 1;
             }
@@ -198,6 +141,7 @@ internal static class Corpus
         ("leaf", (p, t) => Replace(p.Values(ValueKind.Input).Concat(p.Values(ValueKind.Interpolant)).Concat(p.Values(ValueKind.Constant)), t)),
         ("uses", (p, t) => Replace(All(p), t, firstUse: true)),
         ("all", (p, t) => Replace(All(p), t)),
+        ("control", (p, t) => Replace(p.Values(ValueKind.Add), t, "{0} + 0.01")),
     };
 
     private static IEnumerable<Value> All(GraphProgram p) =>
@@ -324,7 +268,7 @@ internal static class Corpus
                     {
                         loose++;
                     }
-                    else if (Equivalence.Agree(Open(game), Open(edited), 6, out string why))
+                    else if (Equivalence.Agree(Open(game), Open(edited), 16, out string why))
                     {
                         numeric++;
                     }
@@ -366,9 +310,81 @@ internal static class Corpus
         return new byte[0];
     }
 
+    // The three uses the first mod makes, as queries only: what they find in the game's programs.
     private static int Queries(ShaderBuilder builder, string outFile)
     {
-        File.WriteAllText(outFile, "");
+        var sb = new StringBuilder();
+        var cases = new[]
+        {
+            ("VF Shaders/Forward/PBR Standard", "_WorldSpaceLightPos0", "_LightColor0", new[] { "FORWARDBASE", "FORWARDADD" }),
+            ("VF Shaders/Forward/Planet Surface", "_SunDir", "_LightColor0", new[] { "FORWARDBASE", "FORWARDADD" }),
+            ("VF Shaders/Forward/Planet Atmosphere Effect", "_SunDir", "_LightColor0", new string[0]),
+        };
+        foreach (var (name, input, color, passes) in cases)
+        {
+            sb.AppendLine($"== {name}: dots of {input}, uses scaling {color}");
+            var shapes = new SortedDictionary<string, List<string>>();
+            foreach (Entry e in Programs(builder, new[] { name }).Where(p => p.Program.Stage == "ps" && (passes.Length == 0 || passes.Contains(p.Program.LightMode.ToUpperInvariant()))))
+            {
+                var dotLines = new List<string>();
+                string coverage = "";
+                Set(e, p =>
+                {
+                    foreach (DotMatch d in p.Dots(input))
+                    {
+                        int scaling = 0, plain = 0, mixed = 0;
+                        foreach (Use u in d.Result.Uses)
+                        {
+                            try
+                            {
+                                if (u.Scales(color))
+                                {
+                                    scaling++;
+                                }
+                                else
+                                {
+                                    plain++;
+                                }
+                            }
+                            catch (EditException)
+                            {
+                                mixed++;
+                            }
+                        }
+                        dotLines.Add($"dot sign {d.Sign:+0;-0} other {(d.Other.IsInterpolant ? "stage input " : "")}{string.Join("+", d.Other.Leaves)}: {scaling} scale {color}, {plain} do not, {mixed} mixed");
+                    }
+                    if (name.Contains("Atmosphere"))
+                    {
+                        foreach (DotMatch d in p.Dots(input))
+                        {
+                            d.Replace("{0}");
+                        }
+                        try
+                        {
+                            p.Covers(input);
+                            coverage = $"Covers(\"{input}\") holds after replacing the dots";
+                        }
+                        catch (EditException ex)
+                        {
+                            coverage = "Covers fails: " + ex.Message.Substring(ex.Message.IndexOf("]: ", StringComparison.Ordinal) + 3);
+                        }
+                    }
+                }).Apply(new[] { e.Source });
+                string shape = $"{e.Program.LightMode}:\n      " + string.Join("\n      ", dotLines.Count == 0 ? new[] { "no dots" } : dotLines) + (coverage.Length > 0 ? "\n      " + coverage : "");
+                if (!shapes.TryGetValue(shape, out var list))
+                {
+                    shapes[shape] = list = new List<string>();
+                }
+                list.Add(string.Join(" ", e.Program.Keywords.OrderBy(k => k, StringComparer.Ordinal)));
+            }
+            foreach (var kv in shapes)
+            {
+                sb.AppendLine($"  {kv.Value.Count} programs, {kv.Key}");
+                sb.AppendLine($"      e.g. keywords: {kv.Value[0]}");
+            }
+        }
+        File.WriteAllText(outFile, sb.ToString());
+        Console.Write(sb);
         return 0;
     }
 }
