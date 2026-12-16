@@ -12,9 +12,9 @@ namespace ShaderLoader.Decompile;
 // bytecode: each instruction reads its operands as its own type (asfloat, asint, asuint) and stores bits.
 public partial class DxbcToHlsl
 {
-    private enum T { F, I, U }
+    internal enum T { F, I, U }
 
-    private sealed class Member
+    internal sealed class Member
     {
         public string Name = "";
         public T Type;
@@ -28,7 +28,7 @@ public partial class DxbcToHlsl
         public int End => Start + 16 * Registers * (Count - 1) + (Matrix ? 16 * Columns : 4 * Dim);
     }
 
-    private sealed class CBuffer
+    internal sealed class CBuffer
     {
         public int Slot, Size;
         public string Name = "";
@@ -36,7 +36,7 @@ public partial class DxbcToHlsl
         public bool Raw; // no Unity parameters: cb<slot>[size]
     }
 
-    private sealed class Resource
+    internal sealed class Resource
     {
         public int Slot;
         public string Name = "";
@@ -46,7 +46,7 @@ public partial class DxbcToHlsl
         public int Samples;
     }
 
-    private sealed class Element
+    internal sealed class Element
     {
         public string Semantic = "";
         public string Var = "";
@@ -80,6 +80,10 @@ public partial class DxbcToHlsl
     private int _flags;
     private readonly StringBuilder _body = new StringBuilder();
     private int _indent = 1;
+    private bool _prepared;
+    private IWriteHooks _hooks;
+    private int _cur;
+    private SHDRInstruction _curInst;
 
     // The compile target, e.g. ps_5_0.
     public string Target { get; }
@@ -104,16 +108,37 @@ public partial class DxbcToHlsl
         Target = $"{stage}_{_shdr.majorVersion}_{_shdr.minorVersion}";
     }
 
-    public string Write()
+    // Reads the declarations and signatures; the graph and Write both need them. Idempotent.
+    internal void Prepare()
     {
+        if (_prepared)
+        {
+            return;
+        }
+        _prepared = true;
         ReadDeclarations();
         ReadSignatures();
         MarkRawRows();
-        foreach (SHDRInstruction inst in _shdr.shaderInstructions)
+    }
+
+    public string Write() => Write(null);
+
+    // The HLSL; hooks (the edits of one program) change what is printed, null prints the game's code.
+    public string Write(IWriteHooks hooks)
+    {
+        Prepare();
+        _hooks = hooks;
+        _body.Clear();
+        _indent = 1;
+        var shdr = _shdr.shaderInstructions;
+        for (int i = 0; i < shdr.Count; i++)
         {
-            if (!SHDRInstruction.IsDeclaration(inst.opcode))
+            if (!SHDRInstruction.IsDeclaration(shdr[i].opcode))
             {
-                Emit(inst);
+                _cur = i;
+                _curInst = shdr[i];
+                Emit(shdr[i]);
+                Lines(hooks?.After(i));
             }
         }
 
@@ -124,6 +149,13 @@ public partial class DxbcToHlsl
         sb.AppendLine("uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }");
         sb.AppendLine();
         WriteResources(sb);
+        string header = hooks?.Header(this);
+        if (!string.IsNullOrEmpty(header))
+        {
+            sb.AppendLine();
+            sb.AppendLine("void run();");
+            sb.AppendLine(header);
+        }
         sb.AppendLine();
         foreach (int reg in InputRegisters())
         {
@@ -148,10 +180,15 @@ public partial class DxbcToHlsl
         {
             sb.AppendLine($"    uint4 x{x.Key}[{x.Value.Count}];");
         }
+        foreach (string local in hooks?.Locals() ?? Enumerable.Empty<string>())
+        {
+            sb.AppendLine("    " + local);
+        }
         sb.Append(_body);
         sb.AppendLine("}");
         sb.AppendLine();
         WriteMain(sb);
+        _hooks = null;
         return sb.ToString();
     }
 }
