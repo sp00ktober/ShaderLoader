@@ -1,0 +1,13 @@
+<Project Sdk="MSTest.Sdk/3.8.2">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ShaderLoader.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Verify.MSTest" Version="28.*" />
+    <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
+    <Content Include="Dxbc/*.dxbc" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../template/shaderloader-template.bundle" Link="shaderloader-template.bundle" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,37 @@
+uint msk(bool b) { return b ? 0xffffffffu : 0u; }
+uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }
+uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }
+uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }
+
+cbuffer Globals_ : register(b0)
+{
+    float _Gain : packoffset(c0);
+    float _Offset : packoffset(c0.y);
+    float _Power : packoffset(c0.z);
+};
+
+static float4 v0;
+static uint4 o0;
+
+void run()
+{
+    uint4 r0 = 0;
+    r0.x = asuint(log2(abs(v0.z)));
+    r0.x = asuint((asfloat(r0.x)) * _Power.x);
+    o0.z = asuint(exp2(asfloat(r0.x)));
+    o0.x = asuint(v0.x * _Gain.x);
+    o0.y = asuint(v0.y + _Offset.x);
+    o0.w = 0x3f800000u;
+    return;
+}
+
+void main(
+    float4 in_TEXCOORD0 : TEXCOORD0,
+    out float4 out_SV_Target0 : SV_Target0)
+{
+    v0 = 0;
+    v0.xyzw = in_TEXCOORD0;
+    o0 = 0;
+    run();
+    out_SV_Target0 = asfloat(o0.xyzw);
+}
