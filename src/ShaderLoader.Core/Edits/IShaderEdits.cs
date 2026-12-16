@@ -14,11 +14,13 @@ public sealed class SourceProgram
 {
     public readonly ShaderProgram Program;
     public readonly DxbcToHlsl Code;
+    public readonly string Shader; // the shader's name, for error messages
 
-    public SourceProgram(ShaderProgram program, DxbcToHlsl code)
+    public SourceProgram(ShaderProgram program, DxbcToHlsl code, string shader = "")
     {
         Program = program;
         Code = code;
+        Shader = shader;
     }
 }
 

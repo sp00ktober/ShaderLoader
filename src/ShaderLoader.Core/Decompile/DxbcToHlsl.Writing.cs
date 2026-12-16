@@ -118,6 +118,7 @@ public partial class DxbcToHlsl
             string value = e.SysValue == 9 ? $"asfloat(msk({e.Var}))" : e.Format == 3 ? e.Var : $"asfloat({e.Var})";
             sb.AppendLine($"    v{e.Register}.{MaskText(e.Mask)} = {value};");
         }
+        AppendLines(sb, _hooks?.After(HookPosition.Entry));
         foreach (int reg in OutputRegisters())
         {
             sb.AppendLine($"    o{reg} = 0;");
@@ -126,7 +127,8 @@ public partial class DxbcToHlsl
         {
             sb.AppendLine("    oDepth = 0;");
         }
-        sb.AppendLine("    run();");
+        sb.AppendLine($"    {_hooks?.EntryStatement ?? "run();"}");
+        AppendLines(sb, _hooks?.After(HookPosition.Exit));
         foreach (var e in _outputs)
         {
             string value = e.Register < 0 ? "oDepth" : $"o{e.Register}.{MaskText(e.Mask)}";
@@ -134,6 +136,14 @@ public partial class DxbcToHlsl
             sb.AppendLine($"    {e.Var} = {value};");
         }
         sb.AppendLine("}");
+    }
+
+    private static void AppendLines(StringBuilder sb, IEnumerable<string> lines)
+    {
+        foreach (string line in lines ?? Enumerable.Empty<string>())
+        {
+            sb.AppendLine("    " + line);
+        }
     }
 
     private static string ElementType(Element e)

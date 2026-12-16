@@ -15,7 +15,91 @@ public partial class DxbcToHlsl
         _body.Append(new string(' ', _indent * 4)).AppendLine(text);
     }
 
-    private void Assign(SHDRInstructionOperand dst, Func<int[], string> value, T type, bool sat)
+    internal enum Shape { Bin, Call, Cmp }
+
+    // The instructions that apply one HLSL operator or function to their operands, component by component. Cmp gives masks.
+    internal sealed class Simple
+    {
+        public readonly Shape Shape;
+        public readonly T Type;
+        public readonly string Hlsl;
+        public readonly T? Result;
+
+        public Simple(Shape shape, T type, string hlsl, T? result)
+        {
+            Shape = shape;
+            Type = type;
+            Hlsl = hlsl;
+            Result = result;
+        }
+
+        // The type of the stored result.
+        public T Stored => Shape == Shape.Cmp ? T.U : Result ?? Type;
+    }
+
+    internal static readonly Dictionary<Opcode, Simple> Simples = new Dictionary<Opcode, Simple>
+    {
+        [Opcode.add] = new Simple(Shape.Bin, T.F, "+", null),
+        [Opcode.mul] = new Simple(Shape.Bin, T.F, "*", null),
+        [Opcode.div] = new Simple(Shape.Bin, T.F, "/", null),
+        [Opcode.min] = new Simple(Shape.Call, T.F, "min", null),
+        [Opcode.max] = new Simple(Shape.Call, T.F, "max", null),
+        [Opcode.sqrt] = new Simple(Shape.Call, T.F, "sqrt", null),
+        [Opcode.rsq] = new Simple(Shape.Call, T.F, "rsqrt", null),
+        [Opcode.rcp] = new Simple(Shape.Call, T.F, "rcp", null),
+        [Opcode.log] = new Simple(Shape.Call, T.F, "log2", null),
+        [Opcode.exp] = new Simple(Shape.Call, T.F, "exp2", null),
+        [Opcode.frc] = new Simple(Shape.Call, T.F, "frac", null),
+        [Opcode.round_ne] = new Simple(Shape.Call, T.F, "round", null),
+        [Opcode.round_ni] = new Simple(Shape.Call, T.F, "floor", null),
+        [Opcode.round_pi] = new Simple(Shape.Call, T.F, "ceil", null),
+        [Opcode.round_z] = new Simple(Shape.Call, T.F, "trunc", null),
+        [Opcode.deriv_rtx] = new Simple(Shape.Call, T.F, "ddx", null),
+        [Opcode.deriv_rty] = new Simple(Shape.Call, T.F, "ddy", null),
+        [Opcode.deriv_rtx_coarse] = new Simple(Shape.Call, T.F, "ddx_coarse", null),
+        [Opcode.deriv_rty_coarse] = new Simple(Shape.Call, T.F, "ddy_coarse", null),
+        [Opcode.deriv_rtx_fine] = new Simple(Shape.Call, T.F, "ddx_fine", null),
+        [Opcode.deriv_rty_fine] = new Simple(Shape.Call, T.F, "ddy_fine", null),
+        [Opcode.eq] = new Simple(Shape.Cmp, T.F, "==", null),
+        [Opcode.ne] = new Simple(Shape.Cmp, T.F, "!=", null),
+        [Opcode.lt] = new Simple(Shape.Cmp, T.F, "<", null),
+        [Opcode.ge] = new Simple(Shape.Cmp, T.F, ">=", null),
+        [Opcode.ieq] = new Simple(Shape.Cmp, T.I, "==", null),
+        [Opcode.ine] = new Simple(Shape.Cmp, T.I, "!=", null),
+        [Opcode.ilt] = new Simple(Shape.Cmp, T.I, "<", null),
+        [Opcode.ige] = new Simple(Shape.Cmp, T.I, ">=", null),
+        [Opcode.ult] = new Simple(Shape.Cmp, T.U, "<", null),
+        [Opcode.uge] = new Simple(Shape.Cmp, T.U, ">=", null),
+        [Opcode.iadd] = new Simple(Shape.Bin, T.I, "+", null),
+        [Opcode.imin] = new Simple(Shape.Call, T.I, "min", null),
+        [Opcode.imax] = new Simple(Shape.Call, T.I, "max", null),
+        [Opcode.umin] = new Simple(Shape.Call, T.U, "min", null),
+        [Opcode.umax] = new Simple(Shape.Call, T.U, "max", null),
+        [Opcode.and] = new Simple(Shape.Bin, T.U, "&", null),
+        [Opcode.or] = new Simple(Shape.Bin, T.U, "|", null),
+        [Opcode.xor] = new Simple(Shape.Bin, T.U, "^", null),
+        [Opcode.countbits] = new Simple(Shape.Call, T.U, "countbits", null),
+        [Opcode.bfrev] = new Simple(Shape.Call, T.U, "reversebits", null),
+        [Opcode.firstbit_hi] = new Simple(Shape.Call, T.U, "firstbithigh", null),
+        [Opcode.firstbit_lo] = new Simple(Shape.Call, T.U, "firstbitlow", null),
+        [Opcode.f32tof16] = new Simple(Shape.Call, T.F, "f32tof16", T.U),
+    };
+
+    private void Lines(IEnumerable<string> lines)
+    {
+        if (lines == null)
+        {
+            return;
+        }
+        foreach (string line in lines)
+        {
+            Line(line);
+        }
+    }
+
+    // Stores value (typed type) in the destination. role: the value of the instruction before saturation; scalar: it is one
+    // result for all components (dot, sample_c), asked as component -1.
+    private void Assign(SHDRInstructionOperand dst, Func<int[], string> value, T type, bool sat, StageRole role = StageRole.Pre, bool scalar = false)
     {
         var d = Dst(dst);
         if (d == null)
@@ -23,6 +107,10 @@ public partial class DxbcToHlsl
             return;
         }
         string expr = value(d.Value.Comps);
+        if (_hooks != null)
+        {
+            expr = Fix(expr, d.Value.Comps, type, role, scalar);
+        }
         if (sat)
         {
             expr = $"saturate({expr})";
@@ -30,7 +118,29 @@ public partial class DxbcToHlsl
         Line($"{d.Value.Lhs} = {Convert(expr, type, d.Value.Storage)};");
     }
 
-    private static bool Test(SHDRInstruction inst) => ((inst.tokens[0] >> 18) & 1) == 1; // _nz
+    // The value expr of the instruction's components, and the replacements of role: expr is held in a variable of bits, like
+    // a register, which is changed component by component, so the rest of the instruction keeps its own form.
+    private string Fix(string expr, int[] comps, T type, StageRole role, bool scalar)
+    {
+        int[] at = scalar ? new[] { -1 } : comps;
+        if (!at.Any(c => _hooks.Touched(_cur, c, role)))
+        {
+            return expr;
+        }
+        string v = $"{role.ToString().ToLowerInvariant()}_{_cur}";
+        Line($"{TypeOf(T.U, scalar ? 1 : comps.Length)} {v} = {Convert(expr, type, T.U)};");
+        for (int k = 0; k < at.Length; k++)
+        {
+            if (_hooks.Touched(_cur, at[k], role))
+            {
+                string part = scalar || at.Length == 1 ? v : $"{v}.{Swz[k]}";
+                Line($"{part} = {Convert(_hooks.Stage(_cur, at[k], role, Convert(part, T.U, T.F)), T.F, T.U)};");
+            }
+        }
+        return Convert(v, T.U, type);
+    }
+
+    internal static bool Test(SHDRInstruction inst) => ((inst.tokens[0] >> 18) & 1) == 1; // _nz
 
     private string Cond(SHDRInstruction inst, SHDRInstructionOperand op) =>
         $"{Src(op, new[] { 0 }, T.U)} {(Test(inst) ? "!=" : "==")} 0u";
@@ -39,6 +149,22 @@ public partial class DxbcToHlsl
     {
         var ops = inst.operands;
         bool sat = inst.saturated;
+        if (Simples.TryGetValue(inst.opcode, out Simple simple))
+        {
+            switch (simple.Shape)
+            {
+                case Shape.Bin:
+                    Bin(inst, simple.Type, simple.Hlsl);
+                    break;
+                case Shape.Call:
+                    Call(inst, simple.Type, simple.Hlsl, simple.Result);
+                    break;
+                default:
+                    Cmp(inst, simple.Type, simple.Hlsl);
+                    break;
+            }
+            return;
+        }
         switch (inst.opcode)
         {
             // Moves copy bits: as uint, float only for saturate and source modifiers.
@@ -54,30 +180,14 @@ public partial class DxbcToHlsl
                 Assign(ops[0], c => $"{Paren(Src(ops[1], c, T.U))} != 0u ? {Src(ops[2], c, t)} : {Src(ops[3], c, t)}", t, sat);
                 break;
             }
-            case Opcode.add: Bin(inst, T.F, "+"); break;
-            case Opcode.mul: Bin(inst, T.F, "*"); break;
-            case Opcode.div: Bin(inst, T.F, "/"); break;
             case Opcode.mad:
-                Assign(ops[0], c => $"{Paren(Src(ops[1], c, T.F))} * {Paren(Src(ops[2], c, T.F))} + {Paren(Src(ops[3], c, T.F))}", T.F, sat);
+                Assign(ops[0], c =>
+                {
+                    string product = $"{Paren(Src(ops[1], c, T.F))} * {Paren(Src(ops[2], c, T.F))}";
+                    product = _hooks == null ? product : Fix(product, c, T.F, StageRole.Mul, false);
+                    return $"{product} + {Paren(Src(ops[3], c, T.F))}";
+                }, T.F, sat);
                 break;
-            case Opcode.min: Call(inst, T.F, "min"); break;
-            case Opcode.max: Call(inst, T.F, "max"); break;
-            case Opcode.sqrt: Call(inst, T.F, "sqrt"); break;
-            case Opcode.rsq: Call(inst, T.F, "rsqrt"); break;
-            case Opcode.rcp: Call(inst, T.F, "rcp"); break;
-            case Opcode.log: Call(inst, T.F, "log2"); break;
-            case Opcode.exp: Call(inst, T.F, "exp2"); break;
-            case Opcode.frc: Call(inst, T.F, "frac"); break;
-            case Opcode.round_ne: Call(inst, T.F, "round"); break;
-            case Opcode.round_ni: Call(inst, T.F, "floor"); break;
-            case Opcode.round_pi: Call(inst, T.F, "ceil"); break;
-            case Opcode.round_z: Call(inst, T.F, "trunc"); break;
-            case Opcode.deriv_rtx: Call(inst, T.F, "ddx"); break;
-            case Opcode.deriv_rty: Call(inst, T.F, "ddy"); break;
-            case Opcode.deriv_rtx_coarse: Call(inst, T.F, "ddx_coarse"); break;
-            case Opcode.deriv_rty_coarse: Call(inst, T.F, "ddy_coarse"); break;
-            case Opcode.deriv_rtx_fine: Call(inst, T.F, "ddx_fine"); break;
-            case Opcode.deriv_rty_fine: Call(inst, T.F, "ddy_fine"); break;
             case Opcode.dp2: Dot(inst, 2); break;
             case Opcode.dp3: Dot(inst, 3); break;
             case Opcode.dp4: Dot(inst, 4); break;
@@ -86,25 +196,14 @@ public partial class DxbcToHlsl
                 Line("{");
                 _indent++;
                 Line($"float4 sc = {Src(ops[2], Range(4), T.F)};");
-                foreach (var (dst, fn) in new[] { (ops[0], "sin"), (ops[1], "cos") })
+                foreach (var (dst, fn, role) in new[] { (ops[0], "sin", StageRole.Pre), (ops[1], "cos", StageRole.Pre2) })
                 {
-                    Assign(dst, c => $"{fn}(sc.{SwzText(c)})", T.F, sat);
+                    Assign(dst, c => $"{fn}(sc.{SwzText(c)})", T.F, sat, role);
                 }
                 _indent--;
                 Line("}");
                 break;
             }
-            case Opcode.eq: Cmp(inst, T.F, "=="); break;
-            case Opcode.ne: Cmp(inst, T.F, "!="); break;
-            case Opcode.lt: Cmp(inst, T.F, "<"); break;
-            case Opcode.ge: Cmp(inst, T.F, ">="); break;
-            case Opcode.ieq: Cmp(inst, T.I, "=="); break;
-            case Opcode.ine: Cmp(inst, T.I, "!="); break;
-            case Opcode.ilt: Cmp(inst, T.I, "<"); break;
-            case Opcode.ige: Cmp(inst, T.I, ">="); break;
-            case Opcode.ult: Cmp(inst, T.U, "<"); break;
-            case Opcode.uge: Cmp(inst, T.U, ">="); break;
-            case Opcode.iadd: Bin(inst, T.I, "+"); break;
             case Opcode.imad:
             case Opcode.umad:
             {
@@ -130,13 +229,6 @@ public partial class DxbcToHlsl
             case Opcode.ineg:
                 Assign(ops[0], c => $"-{Paren(Src(ops[1], c, T.I))}", T.I, false);
                 break;
-            case Opcode.imin: Call(inst, T.I, "min"); break;
-            case Opcode.imax: Call(inst, T.I, "max"); break;
-            case Opcode.umin: Call(inst, T.U, "min"); break;
-            case Opcode.umax: Call(inst, T.U, "max"); break;
-            case Opcode.and: Bin(inst, T.U, "&"); break;
-            case Opcode.or: Bin(inst, T.U, "|"); break;
-            case Opcode.xor: Bin(inst, T.U, "^"); break;
             case Opcode.not:
                 Assign(ops[0], c => $"~{Paren(Src(ops[1], c, T.U))}", T.U, false);
                 break;
@@ -149,13 +241,9 @@ public partial class DxbcToHlsl
             case Opcode.ushr:
                 Assign(ops[0], c => $"{Paren(Src(ops[1], c, T.U))} >> {Paren(Src(ops[2], c, T.U))}", T.U, false);
                 break;
-            case Opcode.countbits: Call(inst, T.U, "countbits"); break;
-            case Opcode.bfrev: Call(inst, T.U, "reversebits"); break;
-            case Opcode.firstbit_hi: Call(inst, T.U, "firstbithigh"); break;
             case Opcode.firstbit_shi:
                 Assign(ops[0], c => $"firstbithigh({Src(ops[1], c, T.I)})", T.U, false);
                 break;
-            case Opcode.firstbit_lo: Call(inst, T.U, "firstbitlow"); break;
             case Opcode.ubfe:
             case Opcode.ibfe:
             {
@@ -179,7 +267,6 @@ public partial class DxbcToHlsl
             case Opcode.ftou:
                 Assign(ops[0], c => $"{TypeOf(T.U, c.Length)}({Src(ops[1], c, T.F)})", T.U, false);
                 break;
-            case Opcode.f32tof16: Call(inst, T.F, "f32tof16", T.U); break;
             case Opcode.f16tof32:
                 Assign(ops[0], c => $"f16tof32({Src(ops[1], c, T.U)})", T.F, sat);
                 break;
@@ -272,7 +359,7 @@ public partial class DxbcToHlsl
         }
     }
 
-    private static string TypeOf(T t, int n)
+    internal static string TypeOf(T t, int n)
     {
         string s = t == T.I ? "int" : t == T.U ? "uint" : "float";
         return n == 1 ? s : $"{s}{n}";
@@ -302,7 +389,11 @@ public partial class DxbcToHlsl
     private void Dot(SHDRInstruction inst, int n)
     {
         var ops = inst.operands;
-        Assign(ops[0], c => $"dot({Src(ops[1], Range(n), T.F)}, {Src(ops[2], Range(n), T.F)})", T.F, inst.saturated);
+        Assign(ops[0], c =>
+        {
+            string game = $"dot({Src(ops[1], Range(n), T.F)}, {Src(ops[2], Range(n), T.F)})";
+            return _hooks == null ? game : Fix(game, c, T.F, StageRole.Dot, true);
+        }, T.F, inst.saturated, scalar: true);
     }
 
     private static string BitExtract(string width, string offset, string value, int n, T t)
@@ -327,7 +418,7 @@ public partial class DxbcToHlsl
         return $"((({insert}) << {o}) & {mask}) | (({baseValue}) & ~{mask})";
     }
 
-    private int Coords(ResourceDimension d) => d switch
+    internal static int Coords(ResourceDimension d) => d switch
     {
         ResourceDimension.buffer => 1,
         ResourceDimension.texture1d => 1,
@@ -372,11 +463,22 @@ public partial class DxbcToHlsl
             _ => $"{r.Name}.Gather({s}, {uv}{off})",
         };
         bool scalar = inst.opcode == Opcode.sample_c || inst.opcode == Opcode.sample_c_lz;
+        call = ZeroRead(r, call, scalar);
         int[] swz = Select(ops[2], Range(4));
-        Assign(ops[0], c => scalar ? call : $"{call}.{SwzText(c.Select(k => swz[k]).ToArray())}", r.Return, inst.saturated && r.Return == T.F);
+        Assign(ops[0], c => scalar ? call : $"{call}.{SwzText(c.Select(k => swz[k]).ToArray())}", r.Return, inst.saturated && r.Return == T.F, scalar: scalar);
     }
 
-    private static int DerivCoords(ResourceDimension d) => d switch
+    // A texture the edits zero reads as zeros.
+    private string ZeroRead(Resource r, string call, bool scalar)
+    {
+        if (_hooks == null || !_hooks.ZeroTexture(r.Name))
+        {
+            return call;
+        }
+        return scalar ? Literal(0, r.Return) : Vec(r.Return, new[] { Literal(0, r.Return), Literal(0, r.Return), Literal(0, r.Return), Literal(0, r.Return) });
+    }
+
+    internal static int DerivCoords(ResourceDimension d) => d switch
     {
         ResourceDimension.texture1d or ResourceDimension.texture1darray => 1,
         ResourceDimension.texture3d or ResourceDimension.texturecube or ResourceDimension.texturecubearray => 3,
@@ -403,7 +505,8 @@ public partial class DxbcToHlsl
         }
         string off = Offset(inst, r.Dim);
         int[] swz = Select(ops[2], Range(4));
-        Assign(ops[0], c => $"{r.Name}.Load({addr}{off}).{SwzText(c.Select(k => swz[k]).ToArray())}", r.Return, false);
+        string load = ZeroRead(r, $"{r.Name}.Load({addr}{off})", false);
+        Assign(ops[0], c => $"{load}.{SwzText(c.Select(k => swz[k]).ToArray())}", r.Return, false);
     }
 
     private void LoadStructured(SHDRInstruction inst)

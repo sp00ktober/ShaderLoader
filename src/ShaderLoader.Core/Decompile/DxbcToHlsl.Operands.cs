@@ -11,7 +11,7 @@ namespace ShaderLoader.Decompile;
 public partial class DxbcToHlsl
 {
     // The source component each destination component reads.
-    private static int[] Select(SHDRInstructionOperand op, int[] comps)
+    internal static int[] Select(SHDRInstructionOperand op, int[] comps)
     {
         var sel = new int[comps.Length];
         for (int i = 0; i < comps.Length; i++)
@@ -46,7 +46,7 @@ public partial class DxbcToHlsl
         return $"{scalar}{parts.Count}({string.Join(", ", parts)})";
     }
 
-    private static string Convert(string expr, T from, T to)
+    internal static string Convert(string expr, T from, T to)
     {
         if (from == to)
         {
@@ -62,8 +62,90 @@ public partial class DxbcToHlsl
 
     private string Src(SHDRInstructionOperand op, int[] comps, T t)
     {
+        int index = _hooks == null ? -1 : _curInst.operands.IndexOf(op);
+        if (index >= 0 && _hooks.Touches(_cur, index, -1))
+        {
+            return SrcEdited(op, index, comps, t);
+        }
+        return Modify(op, SrcBase(op, comps, t));
+    }
+
+    // The operand with replaced source components: read into a variable of bits, like registers (so the compiler folds as
+    // it does for them), which the replacements change component by component, so the rest of the instruction keeps its
+    // own form. One variable per operand and components.
+    private string SrcEdited(SHDRInstructionOperand op, int index, int[] comps, T t)
+    {
+        string key = $"{index}:{string.Join(",", comps)}";
+        if (!_operandTemps.TryGetValue(key, out string text))
+        {
+            (bool abs, bool neg) = Modifiers(op);
+            int n = comps.Length;
+            string v = $"s{_cur}_{index}";
+            string Part(int k) => n == 1 ? v : $"{v}.{Swz[k]}";
+            void Fix(int slot)
+            {
+                for (int k = 0; k < n; k++)
+                {
+                    string fix = _hooks.Read(_cur, index, comps[k], slot, Convert(Part(k), T.U, T.F));
+                    if (fix != null)
+                    {
+                        Line($"{Part(k)} = {Convert(fix, T.F, T.U)};");
+                    }
+                }
+            }
+            Line($"{TypeOf(T.U, n)} {v} = {SrcBase(op, comps, T.U)};");
+            Fix(0);
+            bool absDone = false, negDone = false;
+            if (abs && (_hooks.Touches(_cur, index, 1) || _hooks.Touches(_cur, index, 2)))
+            {
+                Line($"{v} = asuint(abs(asfloat({v})));");
+                Fix(1);
+                absDone = true;
+            }
+            if (neg && _hooks.Touches(_cur, index, 2))
+            {
+                Line($"{v} = asuint(-asfloat({v}));");
+                Fix(2);
+                negDone = true;
+            }
+            text = Convert(v, T.U, T.F);
+            if (abs && !absDone)
+            {
+                text = $"abs({text})";
+            }
+            if (neg && !negDone)
+            {
+                text = $"-{Paren(text)}";
+            }
+            _operandTemps[key] = text;
+        }
+        return Convert(text, T.F, t);
+    }
+
+    internal static (bool Abs, bool Neg) Modifiers(SHDRInstructionOperand op)
+    {
+        int mod = op.extended && (op.extendedData & 0x3f) == 1 ? (op.extendedData >> 6) & 3 : 0;
+        return ((mod & 2) != 0, (mod & 1) != 0);
+    }
+
+    private static string Modify(SHDRInstructionOperand op, string expr)
+    {
+        (bool abs, bool neg) = Modifiers(op);
+        if (abs)
+        {
+            expr = $"abs({expr})";
+        }
+        if (neg)
+        {
+            expr = $"-{Paren(expr)}";
+        }
+        return expr;
+    }
+
+    private string SrcBase(SHDRInstructionOperand op, int[] comps, T t)
+    {
         int[] sel = Select(op, comps);
-        string expr = op.operand switch
+        return op.operand switch
         {
             Operand.Immediate32 => Immediate(op, comps, t),
             Operand.ConstantBuffer => CBufferRead(op, sel, t),
@@ -76,23 +158,13 @@ public partial class DxbcToHlsl
             Operand.InputCoverageMask => Convert(Broadcast("in_SV_Coverage", sel.Length), T.U, t),
             _ => throw new NotSupportedException($"source operand {op.operand}"),
         };
-        int mod = op.extended && (op.extendedData & 0x3f) == 1 ? (op.extendedData >> 6) & 3 : 0;
-        if ((mod & 2) != 0)
-        {
-            expr = $"abs({expr})";
-        }
-        if ((mod & 1) != 0)
-        {
-            expr = $"-{Paren(expr)}";
-        }
-        return expr;
     }
 
-    private static bool Modified(SHDRInstructionOperand op) => op.extended && (op.extendedData & 0x3f) == 1 && ((op.extendedData >> 6) & 3) != 0;
+    internal static bool Modified(SHDRInstructionOperand op) => op.extended && (op.extendedData & 0x3f) == 1 && ((op.extendedData >> 6) & 3) != 0;
 
     private static string Broadcast(string scalar, int n) => n == 1 ? scalar : $"{scalar}.{new string('x', n)}";
 
-    private static string Paren(string expr)
+    internal static string Paren(string expr)
     {
         foreach (char c in expr)
         {
@@ -183,14 +255,91 @@ public partial class DxbcToHlsl
         return $"asfloat(0x{bits:x8}u)";
     }
 
+    // Where one component of a constant buffer read lives: the member and its component, or a gap (Member null).
+    internal struct CBufferSlot
+    {
+        public Member Member;
+        public string Base, Comp; // the member (or its element or row) and the swizzle text of this component
+        public bool Matrix;
+        public T Type;
+        public int Index; // the component's position in the member in dwords, -1 when the row is relative
+    }
+
+    private CBufferSlot Locate(CBuffer cb, int row, string relExpr, int c)
+    {
+        int addr = row * 16 + c * 4;
+        Member m = cb.Members.FirstOrDefault(x => addr >= x.Start && addr < x.End);
+        var slot = new CBufferSlot { Member = m, Type = m?.Type ?? T.F, Index = relExpr == null && m != null ? (addr - m.Start) / 4 : -1 };
+        if (m == null)
+        {
+            slot.Base = "0";
+            slot.Comp = "";
+        }
+        else if (m.RawRows)
+        {
+            int r = (addr - m.Start) / 16;
+            string idx = relExpr == null ? $"{r}" : (r == 0 ? relExpr : $"{relExpr} + {r}");
+            slot.Base = $"{MemberText(m)}[{idx}]";
+            slot.Comp = Swz[c];
+            slot.Type = T.F;
+        }
+        else if (m.Matrix)
+        {
+            int perElement = 16 * m.Columns;
+            int e = (addr - m.Start) / perElement;
+            int within = (addr - m.Start) % perElement;
+            int column = within / 16, rowIndex = within % 16 / 4;
+            slot.Base = m.ArraySize > 0 ? $"{MemberText(m)}[{e}]" : MemberText(m);
+            slot.Comp = $"_m{rowIndex}{column}";
+            slot.Matrix = true;
+        }
+        else if (m.ArraySize > 0)
+        {
+            int e = (addr - m.Start) / 16;
+            int k = (addr - m.Start) % 16 / 4;
+            slot.Base = $"{MemberText(m)}[{e}]";
+            slot.Comp = m.Dim == 1 ? "x" : Swz[k];
+        }
+        else
+        {
+            slot.Base = MemberText(m);
+            slot.Comp = Swz[(addr - m.Start) / 4];
+        }
+        if (m != null && _hooks != null && _hooks.ZeroMember(m.Name))
+        {
+            slot.Base = "0";
+            slot.Comp = "";
+            slot.Member = null;
+        }
+        return slot;
+    }
+
+    private string MemberText(Member m) => _hooks?.ReadMember(m.Name) is string text ? $"({text})" : m.Name;
+
+    // The row of a constant buffer operand and whether it is relative (a register plus the row).
+    internal static int CBufferRow(SHDRInstructionOperand op, out bool relative)
+    {
+        relative = op.subOperands.Length > 1 && op.subOperands[1] != null;
+        return relative ? op.registerNumber : op.arraySizes[1];
+    }
+
+    // The slot of source component c of a constant buffer operand; the buffer must have named members.
+    internal CBufferSlot CBufferSlotOf(SHDRInstructionOperand op, int c)
+    {
+        CBuffer cb = _cbs[op.arraySizes[0]];
+        int row = CBufferRow(op, out bool relative);
+        return Locate(cb, row, relative ? "" : null, c);
+    }
+
+    internal bool IsRawCBuffer(SHDRInstructionOperand op) => _cbs[op.arraySizes[0]].Raw;
+
     // A constant buffer read: each component from the member that holds it, as the member's type.
     private string CBufferRead(SHDRInstructionOperand op, int[] sel, T t)
     {
         int slot = op.arraySizes[0];
         CBuffer cb = _cbs[slot];
-        bool relative = op.subOperands.Length > 1 && op.subOperands[1] != null;
-        int row = relative ? op.registerNumber : op.arraySizes[1];
-        string? relExpr = relative ? Src(op.subOperands[1], new[] { 0 }, T.I) : null;
+        int row = CBufferRow(op, out bool relative);
+        string relExpr = relative ? Src(op.subOperands[1], new[] { 0 }, T.I) : null;
         if (cb.Raw)
         {
             string idx = relExpr == null ? $"{row}" : (row == 0 ? relExpr : $"{relExpr} + {row}");
@@ -201,57 +350,16 @@ public partial class DxbcToHlsl
         var groups = new List<(string Base, T Type, StringBuilder Swizzle, bool MatrixSwz)>();
         foreach (int c in sel)
         {
-            int addr = row * 16 + c * 4;
-            Member? m = cb.Members.FirstOrDefault(x => addr >= x.Start && addr < x.End);
-            string baseExpr;
-            string comp;
-            bool matrixSwz = false;
-            T type = m?.Type ?? T.F;
-            if (m == null)
-            {
-                baseExpr = "0";
-                comp = "";
-                type = t;
-            }
-            else if (m.RawRows)
-            {
-                int r = (addr - m.Start) / 16;
-                string idx = relExpr == null ? $"{r}" : (r == 0 ? relExpr : $"{relExpr} + {r}");
-                baseExpr = $"{m.Name}[{idx}]";
-                comp = Swz[c];
-                type = T.F;
-            }
-            else if (m.Matrix)
-            {
-                int perElement = 16 * m.Columns;
-                int e = (addr - m.Start) / perElement;
-                int within = (addr - m.Start) % perElement;
-                int column = within / 16, rowIndex = within % 16 / 4;
-                baseExpr = m.ArraySize > 0 ? $"{m.Name}[{e}]" : m.Name;
-                comp = $"_m{rowIndex}{column}";
-                matrixSwz = true;
-            }
-            else if (m.ArraySize > 0)
-            {
-                int e = (addr - m.Start) / 16;
-                int k = (addr - m.Start) % 16 / 4;
-                baseExpr = $"{m.Name}[{e}]";
-                comp = m.Dim == 1 ? "x" : Swz[k];
-            }
-            else
-            {
-                int k = (addr - m.Start) / 4;
-                baseExpr = m.Name;
-                comp = Swz[k];
-            }
+            CBufferSlot at = Locate(cb, row, relExpr, c);
+            T type = at.Member == null ? t : at.Type;
             var last = groups.Count > 0 ? groups[groups.Count - 1] : default;
-            if (groups.Count > 0 && last.Base == baseExpr && baseExpr != "0")
+            if (groups.Count > 0 && last.Base == at.Base && at.Base != "0")
             {
-                last.Swizzle.Append(comp);
+                last.Swizzle.Append(at.Comp);
             }
             else
             {
-                groups.Add((baseExpr, type, new StringBuilder(comp), matrixSwz));
+                groups.Add((at.Base, type, new StringBuilder(at.Comp), at.Matrix));
             }
         }
         var parts = new List<string>();
