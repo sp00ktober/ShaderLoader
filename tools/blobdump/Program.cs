@@ -6,6 +6,13 @@ using USCSandbox.Processor;
 
 // Usage: BlobDump <bundle> [shader name]: without a name lists the shaders; with one prints its serialized fields
 // (compressedBlob aside) and then the blob's entries: programs (header, keywords, DXBC hash) and parameter blobs.
+// With --game <game data dir> <shader name>: the shader's sub-programs and entries, from the game's data files.
+if (args.Length == 3 && args[0] == "--game")
+{
+    using var builder = new ShaderBuilder(args[1], File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "shaderloader-template.bundle")));
+    Dump(builder.Read(args[2]).Shader, false);
+    return;
+}
 // With --rdef <file.dxbc>: prints the file's resource definitions.
 if (args.Length == 2 && args[0] == "--rdef")
 {
@@ -40,9 +47,10 @@ foreach (var info in file.file.GetAssetsOfType(AssetClassID.Shader))
         Dump(shader);
 }
 
-static void Dump(AssetTypeValueField shader)
+static void Dump(AssetTypeValueField shader, bool all = true)
 {
-    Print(shader, 0, "");
+    if (all)
+        Print(shader, 0, "");
     Summary(shader);
     var blob = new ShaderBlob(shader);
     Console.WriteLine($"== blob: {blob.Count} entries");

@@ -9,7 +9,6 @@ namespace ShaderLoader.Tests;
 [TestClass]
 public class VariantTests
 {
-    private const string Directional = "[DIRECTIONAL] req 33 type ";
     private static readonly string[] Added = { "SHADOWS_SCREEN" };
 
     private static bool IsAdd(SourceProgram p) => p.Program.LightMode == "FORWARDADD" && p.Program.Keywords.SequenceEqual(new[] { "DIRECTIONAL" });
@@ -29,7 +28,7 @@ public class VariantTests
         var now = Study.Slots(built, stage, "FORWARDADD");
         int source = was.ToList().FindIndex(s => s.StartsWith("[DIRECTIONAL] "));
         CollectionAssert.AreEqual(was.Take(source + 1).ToArray(), now.Take(source + 1).ToArray());
-        Assert.AreEqual(now[source + 1].Replace("[DIRECTIONAL SHADOWS_SCREEN]", "[DIRECTIONAL]").Replace("entry [DIRECTIONAL SHADOWS_SCREEN]", "entry [DIRECTIONAL]"), was[source]);
+        Assert.AreEqual(was[source], now[source + 1].Replace(" SHADOWS_SCREEN", ""), "the new slot is the source's with the keyword");
         StringAssert.StartsWith(now[source + 1], "[DIRECTIONAL SHADOWS_SCREEN] ");
         StringAssert.EndsWith(now[source + 1], "entry [DIRECTIONAL SHADOWS_SCREEN]");
         CollectionAssert.AreEqual(was.Skip(source + 1).ToArray(), now.Skip(source + 2).ToArray());
@@ -87,5 +86,28 @@ public class VariantTests
         CollectionAssert.AreEqual(Study.KeywordNames(before).Append("SHADOWS_SCREEN").ToArray(), Study.KeywordNames(built));
         Assert.AreEqual(Study.KeywordNames(built).Length, built["m_ParsedForm"]["m_KeywordFlags.Array"].AsByteArray.Length);
         Assert.IsTrue(Study.Slots(built, "ps", "FORWARDADD").Any(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ")));
+    }
+
+    [TestMethod]
+    public void TwoVariantsOfOneProgramAreBothListed()
+    {
+        var built = Study.Read(Study.Build("AddBase", programs => programs.Where(p => IsAdd(p) && p.Program.Stage == "ps").SelectMany(p => new[]
+        {
+            new EditedProgram(p.Program, "AddShadowsPs", "SHADOWS_SCREEN"),
+            new EditedProgram(p.Program, "AddShadowsPs", "SHADOWS_SOFT"),
+        }), "ms"), "AddBase");
+        var slots = Study.Slots(built, "ps", "FORWARDADD").Select(s => s.Substring(0, s.IndexOf(" req"))).ToList();
+        int source = slots.IndexOf("[DIRECTIONAL]");
+        CollectionAssert.AreEqual(new[] { "[DIRECTIONAL]", "[DIRECTIONAL SHADOWS_SOFT]", "[DIRECTIONAL SHADOWS_SCREEN]" }, slots.Skip(source).Take(3).ToArray());
+        Assert.AreEqual(Study.Slots(Study.Unity("AddBase"), "ps", "FORWARDADD").Length + 2, slots.Count);
+    }
+
+    [TestMethod]
+    public void VariantThatExistsAlreadyThrows()
+    {
+        Assert.ThrowsExactly<InvalidOperationException>(() => Study.Build("AddFull", programs => programs.Where(p => IsAdd(p) && p.Program.Stage == "ps")
+            .Select(p => new EditedProgram(p.Program, "AddShadowsPs", "SHADOWS_SCREEN")), "ms"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => Study.Build("AddBase", programs => programs.Where(p => IsAdd(p) && p.Program.Stage == "ps")
+            .Select(p => new EditedProgram(p.Program, "AddShadowsPs", "DIRECTIONAL")), "ms"));
     }
 }

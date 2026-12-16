@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
+    <None Include="../../template/shaderloader-template.bundle" Link="shaderloader-template.bundle" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
