@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Reads, decompiles, compiles and replaces a game shader's programs; no UnityEngine. The disassembler and parameter
+       classes are compiled from the patched USCSandbox in decompiler/usc (decompiler/fetch.sh), GPL-3.0 like this repository. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Usc>$(MSBuildThisFileDirectory)../../decompiler/usc/USCSandbox</Usc>
+    <!-- Upstream code is not annotated. -->
+    <NoWarn>$(NoWarn);nullable</NoWarn>
+    <AssemblyName>ShaderLoader.Core</AssemblyName>
+    <RootNamespace>ShaderLoader</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AssetsTools.NET" Version="3.0.6" />
+    <PackageReference Include="AssetRipper.Primitives" Version="2.1.1" />
+    <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />
+    <Compile Include="$(Usc)/Processor/*.cs" Exclude="$(Usc)/Processor/ShaderProcessor.cs;$(Usc)/Processor/BlobManager.cs" />
+    <Compile Include="$(Usc)/UltraShaderConverter/DirectXDisassembler/**/*.cs" />
+    <Compile Include="$(Usc)/GPUPlatform.cs" />
+  </ItemGroup>
+</Project>

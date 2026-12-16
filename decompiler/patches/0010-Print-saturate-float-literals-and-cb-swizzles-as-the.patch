@@ -1,0 +1,354 @@
+From 58643d4c0365c54c7dfd0f6ec1b03939d1be125f Mon Sep 17 00:00:00 2001
+From: sp00ktober <ezra.knobloch@protonmail.com>
+Date: Tue, 15 Dec 2026 12:20:02 +0100
+Subject: [PATCH] Print saturate, float literals and cb swizzles as the
+ disassembly has them
+
+Wrap every saturated instruction in saturate() and add _sat to the disassembly comment, print float literals round-trip, and order the parts of a
+multi-parameter constant buffer read by destination channel.
+---
+ .../DirectXDisassemblyHelper.cs               |  4 ++
+ .../USIL/Metadders/USILCBufferMetadder.cs     | 64 +++++++++++--------
+ .../UltraShaderConverter/USIL/USILOperand.cs  | 13 +++-
+ .../UShader/DirectX/DirectXProgramToUSIL.cs   |  9 +++
+ .../UShader/Function/UShaderFunctionToHLSL.cs | 36 +++++------
+ 5 files changed, 77 insertions(+), 49 deletions(-)
+
+diff --git a/USCSandbox/UltraShaderConverter/DirectXDisassembler/DirectXDisassemblyHelper.cs b/USCSandbox/UltraShaderConverter/DirectXDisassembler/DirectXDisassemblyHelper.cs
+index 9256d21..5aa0d32 100644
+--- a/USCSandbox/UltraShaderConverter/DirectXDisassembler/DirectXDisassemblyHelper.cs
++++ b/USCSandbox/UltraShaderConverter/DirectXDisassembler/DirectXDisassemblyHelper.cs
+@@ -17,6 +17,10 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisasse
+             }
+ 
+             string line = ifPadding + inst.opcode.ToString();
++            if (inst.saturated && !SHDRInstruction.IsDeclaration(inst.opcode))
++            {
++                line += "_sat";
++            }
+             bool firstOp = true;
+             foreach (SHDRInstructionOperand op in inst.operands)
+             {
+diff --git a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
+index 8128776..5b53ddc 100644
+--- a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
++++ b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
+@@ -117,31 +117,53 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL.Metadders
+                     }
+                 }
+ 
+-                // Multiple params got opto'd into one operation
++                // Multiple params got opto'd into one operation: one child per run of components of the same param, in
++                // the operand's order (the swizzle is indexed by destination channel, not by param).
+                 if (cbParams.Count > 1)
+                 {
+                     operand.operandType = USILOperandType.Multiple;
+-                    operand.children = new USILOperand[cbParams.Count];
+ 
+-                    int i = 0;
+-                    List<string> paramStrs = new List<string>();
+-                    foreach (ConstantBufferParameter param in cbParams)
++                    List<USILOperand> children = new List<USILOperand>();
++                    ConstantBufferParameter? runParam = null;
++                    List<int> runMask = new List<int>();
++                    void FlushRun()
+                     {
++                        if (runParam == null)
++                        {
++                            return;
++                        }
+                         USILOperand childOperand = new USILOperand();
+                         childOperand.operandType = USILOperandType.ConstantBuffer;
+-
+-                        // apparently switch has column long, whereas directx has row long
+-                        int maxRowOrColumnLength = Math.Max(param.Rows, param.Columns);
+-
+-                        childOperand.mask = MatchMaskToConstantBuffer(operand.mask, param.Index, maxRowOrColumnLength);
+-                        childOperand.metadataName = param.ParamName;
++                        childOperand.mask = runMask.ToArray();
++                        childOperand.metadataName = runParam.ParamName;
+                         childOperand.metadataNameAssigned = true;
+                         childOperand.arrayRelative = operand.arrayRelative;
+-                        childOperand.arrayIndex -= param.Index / 16;
+-                        childOperand.metadataNameWithArray = operand.arrayRelative != null && (!param.IsMatrix || param.ArraySize > 1);
++                        childOperand.arrayIndex -= runParam.Index / 16;
++                        childOperand.metadataNameWithArray = operand.arrayRelative != null && (!runParam.IsMatrix || runParam.ArraySize > 1);
++                        children.Add(childOperand);
++                        runParam = null;
++                        runMask = new List<int>();
++                    }
+ 
+-                        operand.children[i++] = childOperand;
++                    for (int c = 0; c < operand.mask.Length; c++)
++                    {
++                        int address = operandMaskAddresses[c];
++                        ConstantBufferParameter? owner = cbParams.FirstOrDefault(p =>
++                            address >= p.Index && address < p.Index + p.Rows * p.Columns * 4 * (p.ArraySize == 0 ? 1 : p.ArraySize));
++                        if (owner == null)
++                        {
++                            continue;
++                        }
++                        if (owner != runParam)
++                        {
++                            FlushRun();
++                            runParam = owner;
++                        }
++                        runMask.Add(operand.mask[c] - owner.Index / 4 % 4);
+                     }
++                    FlushRun();
++
++                    operand.children = children.ToArray();
+                 }
+                 else if (cbParams.Count == 1)
+                 {
+@@ -178,19 +200,5 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL.Metadders
+                 }
+             }
+         }
+-
+-        private static int[] MatchMaskToConstantBuffer(int[] mask, int pos, int size)
+-        {
+-            int offset = pos / 4 % 4;
+-            List<int> result = new List<int>();
+-            for (int i = 0; i < mask.Length; i++)
+-            {
+-                if (mask[i] >= offset && mask[i] < offset + size)
+-                {
+-                    result.Add(mask[i] - offset);
+-                }
+-            }
+-            return result.ToArray();
+-        }
+     }
+ }
+diff --git a/USCSandbox/UltraShaderConverter/USIL/USILOperand.cs b/USCSandbox/UltraShaderConverter/USIL/USILOperand.cs
+index d9ae9e9..f9539d3 100644
+--- a/USCSandbox/UltraShaderConverter/USIL/USILOperand.cs
++++ b/USCSandbox/UltraShaderConverter/USIL/USILOperand.cs
+@@ -235,7 +235,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL
+                         {
+                             // todo: check if number can't possibly be expressed as float and write in hex.
+                             // todo: float precision isn't correct atm. add precision check somewhere.
+-                            body = $"{immValueFloat[0].ToString("0.0#######", CultureInfo.InvariantCulture)}";
++                            body = FormatFloat(immValueFloat[0]);
+                         }
+                         else
+                         {
+@@ -245,11 +245,11 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL
+                             {
+                                 if (i != immValueFloat.Length - 1)
+                                 {
+-                                    body += $"{immValueFloat[i].ToString("0.0#######", CultureInfo.InvariantCulture)}, ";
++                                    body += $"{FormatFloat(immValueFloat[i])}, ";
+                                 }
+                                 else
+                                 {
+-                                    body += $"{immValueFloat[i].ToString("0.0#######", CultureInfo.InvariantCulture)}";
++                                    body += FormatFloat(immValueFloat[i]);
+                                 }
+                             }
+                             body += ")";
+@@ -346,6 +346,13 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL
+             return $"{prefix}{body}{suffix}";
+         }
+ 
++        // The shortest text that parses back to the same float ("R"), with a decimal point so it stays a float literal.
++        private static string FormatFloat(float value)
++        {
++            string text = value.ToString("R", CultureInfo.InvariantCulture);
++            return text.IndexOfAny(new[] { '.', 'E', 'N', 'I' }) < 0 ? text + ".0" : text;
++        }
++
+         public static string GetTypeShortForm(USILOperandType operandType)
+         {
+             return operandType switch
+diff --git a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+index c24e26d..b50617b 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+@@ -166,7 +166,16 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+                 }
+                 if (_instructionHandlers.ContainsKey(inst.opcode))
+                 {
++                    int first = Instructions.Count;
+                     _instructionHandlers[inst.opcode](inst);
++                    // The handlers set it by hand on some opcodes only; the flag belongs to whatever the instruction produced.
++                    for (int k = first; k < Instructions.Count; k++)
++                    {
++                        if (inst.saturated && Instructions[k].instructionType != USILInstructionType.Comment && !Instructions[k].isIntVariant)
++                        {
++                            Instructions[k].saturate = true;
++                        }
++                    }
+                 }
+                 else if (!SHDRInstruction.IsDeclaration(inst.opcode))
+                 {
+diff --git a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+index ec096a0..70f2e51 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+@@ -322,7 +322,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleMinimum(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"min({srcOps[0]}, {srcOps[1]})";
++            string value = WrapSaturate(inst, $"min({srcOps[0]}, {srcOps[1]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -330,7 +330,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleMaximum(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"max({srcOps[0]}, {srcOps[1]})";
++            string value = WrapSaturate(inst, $"max({srcOps[0]}, {srcOps[1]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -338,7 +338,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleSquareRoot(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"sqrt({srcOps[0]})";
++            string value = WrapSaturate(inst, $"sqrt({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -346,7 +346,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleSquareRootReciprocal(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"rsqrt({srcOps[0]})";
++            string value = WrapSaturate(inst, $"rsqrt({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -354,7 +354,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleLogarithm2(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"log2({srcOps[0]})";
++            string value = WrapSaturate(inst, $"log2({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -362,7 +362,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleToThePower(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"pow({srcOps[0]}, {srcOps[1]})";
++            string value = WrapSaturate(inst, $"pow({srcOps[0]}, {srcOps[1]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -370,7 +370,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleReciprocal(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"rcp({srcOps[0]})";
++            string value = WrapSaturate(inst, $"rcp({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -378,7 +378,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleFractional(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"frac({srcOps[0]})";
++            string value = WrapSaturate(inst, $"frac({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -386,7 +386,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleFloor(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"floor({srcOps[0]})";
++            string value = WrapSaturate(inst, $"floor({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -394,7 +394,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleCeiling(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"ceil({srcOps[0]})";
++            string value = WrapSaturate(inst, $"ceil({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -402,7 +402,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleRound(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"round({srcOps[0]})";
++            string value = WrapSaturate(inst, $"round({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -410,7 +410,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleTruncate(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"trunc({srcOps[0]})";
++            string value = WrapSaturate(inst, $"trunc({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -483,7 +483,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleSine(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"sin({srcOps[0]})";
++            string value = WrapSaturate(inst, $"sin({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -491,7 +491,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleCosine(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"cos({srcOps[0]})";
++            string value = WrapSaturate(inst, $"cos({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -618,7 +618,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+                 };
+             }
+             string comment = CommentString(inst);
+-            value += ResourceSwizzle(srcOps[1]);
++            value = WrapSaturate(inst, value + ResourceSwizzle(srcOps[1]));
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+ 
+@@ -667,7 +667,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+                 };
+             }
+             string comment = CommentString(inst);
+-            value += ResourceSwizzle(srcOps[1]);
++            value = WrapSaturate(inst, value + ResourceSwizzle(srcOps[1]));
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+ 
+@@ -685,7 +685,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+                 _ => $"texNDgrad({args})" // unknown real type
+             };
+             string comment = CommentString(inst);
+-            value += ResourceSwizzle(srcOps[1]);
++            value = WrapSaturate(inst, value + ResourceSwizzle(srcOps[1]));
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+ 
+@@ -802,7 +802,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+                 USILInstructionType.DerivativeRenderTargetYFine => "ddy_fine",
+                 _ => "dd?"
+             };
+-            string value = $"{fun}({srcOps[0]})";
++            string value = WrapSaturate(inst, $"{fun}({srcOps[0]})");
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+-- 
+2.50.1 (Apple Git-155)
+

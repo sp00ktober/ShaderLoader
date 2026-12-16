@@ -7,3 +7,9 @@ template/Logs/
 template/Temp/
 template/UserSettings/
 .DS_Store
+template/Bundles/
+template/Packages/packages-lock.json
+template/*.csproj
+template/*.sln
+dist/
+*.received.*
