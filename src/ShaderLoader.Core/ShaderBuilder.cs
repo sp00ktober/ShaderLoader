@@ -8,7 +8,7 @@ namespace ShaderLoader;
 
 // Rebuilds game shaders: reads one from the game's data files with the type tree of a Unity-built template bundle (the
 // data files have none), decompiles each of its D3D11 programs, compiles the HLSL and writes the result as a bundle made
-// from the template. Loading the bundle is the game's side (ShaderLoader.BundleLoader).
+// from the template. Loading the bundle is the game's side (Plugin.Load).
 public sealed class ShaderBuilder : IDisposable
 {
     private readonly AssetsManager _manager = new AssetsManager();
