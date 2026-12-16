@@ -19,10 +19,13 @@ if (args.Length == 2 && args[0] == "--rdef")
     PrintRdef(Rdef.Read(File.ReadAllBytes(args[1])), "");
     return;
 }
+// With --dxbc <out dir> (then bundle and shader name): writes each program's DXBC to <blob index>.dxbc and programs.tsv
+// (blob, pass, light mode, stage, keywords).
 // With --hlsl <out dir> as the first arguments (then bundle and shader name): writes each program's decompiled HLSL to <blob index>.hlsl.
 bool hlsl = args.Length > 0 && args[0] == "--hlsl";
-string outDir = hlsl ? args[1] : null;
-if (hlsl)
+bool dxbc = args.Length > 0 && args[0] == "--dxbc";
+string outDir = hlsl || dxbc ? args[1] : null;
+if (hlsl || dxbc)
     args = args.Skip(2).ToArray();
 var manager = new AssetsManager();
 var bundle = manager.LoadBundleFile(args[0], true);
@@ -36,7 +39,18 @@ foreach (var info in file.file.GetAssetsOfType(AssetClassID.Shader))
         Console.WriteLine(name);
         continue;
     }
-    if (name == args[1] && hlsl)
+    if (name == args[1] && dxbc)
+    {
+        Directory.CreateDirectory(outDir);
+        var rows = new List<string> { "blob\tpass\tlight_mode\tstage\tkeywords" };
+        foreach (var p in new ShaderBlob(shader).Programs())
+        {
+            File.WriteAllBytes(Path.Combine(outDir, p.Index + ".dxbc"), p.Dxbc);
+            rows.Add($"{p.Index}\t{p.Pass}\t{p.LightMode}\t{p.Stage}\t{string.Join(" ", p.Keywords)}");
+        }
+        File.WriteAllLines(Path.Combine(outDir, "programs.tsv"), rows);
+    }
+    else if (name == args[1] && hlsl)
     {
         Directory.CreateDirectory(outDir);
         var blob = new ShaderBlob(shader);
