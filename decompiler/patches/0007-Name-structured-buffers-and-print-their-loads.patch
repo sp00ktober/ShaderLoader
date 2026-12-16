@@ -1,0 +1,215 @@
+From 0931ee7d959f588b6c72c4eae02b36212561ebeb Mon Sep 17 00:00:00 2001
+From: sp00ktober <ezra.knobloch@protonmail.com>
+Date: Sat, 12 Dec 2026 13:18:12 +0100
+Subject: [PATCH 7/7] Name structured buffers and print their loads
+
+---
+ USCSandbox/Processor/SerializedProgramInfo.cs  |  3 +++
+ USCSandbox/Processor/ShaderParams.cs           |  1 +
+ USCSandbox/Processor/ShaderProcessor.cs        |  8 ++++++++
+ .../DirectXDisassembler/Blocks/SHDR.cs         | 11 +++++++++++
+ .../USIL/Metadders/USILSamplerMetadder.cs      |  9 ++++++++-
+ .../UShader/DirectX/DirectXProgramToUSIL.cs    | 15 +++++++++++++--
+ .../UShader/Function/UShaderFunctionToHLSL.cs  | 18 ++++++++++++------
+ 7 files changed, 56 insertions(+), 9 deletions(-)
+
+diff --git a/USCSandbox/Processor/SerializedProgramInfo.cs b/USCSandbox/Processor/SerializedProgramInfo.cs
+index 9006490..950ac7c 100644
+--- a/USCSandbox/Processor/SerializedProgramInfo.cs
++++ b/USCSandbox/Processor/SerializedProgramInfo.cs
+@@ -9,6 +9,7 @@ namespace USCSandbox.Processor
+         public List<TextureParameter> CommonTextureParameters;
+         public List<ConstantBuffer> CommonCBuffers;
+         public List<BufferBinding> CommonCBBindings;
++        public List<BufferBinding> CommonBufferParams;
+ 
+         public SerializedProgramInfo(AssetTypeValueField field, Dictionary<int, string> nameTable)
+         {
+@@ -54,12 +55,14 @@ namespace USCSandbox.Processor
+                 CommonTextureParameters = GetCommonTextureParams(commonParams["m_TextureParams.Array"], nameTable);
+                 CommonCBuffers = GetCommonCBuffers(commonParams["m_ConstantBuffers.Array"], nameTable);
+                 CommonCBBindings = GetCommonCBBindings(commonParams["m_ConstantBufferBindings.Array"], nameTable);
++                CommonBufferParams = GetCommonCBBindings(commonParams["m_BufferParams.Array"], nameTable);
+             }
+             else
+             {
+                 CommonTextureParameters = new List<TextureParameter>();
+                 CommonCBuffers = new List<ConstantBuffer>();
+                 CommonCBBindings = new List<BufferBinding>();
++                CommonBufferParams = new List<BufferBinding>();
+             }
+         }
+ 
+diff --git a/USCSandbox/Processor/ShaderParams.cs b/USCSandbox/Processor/ShaderParams.cs
+index 9bc8a0c..72eda8b 100644
+--- a/USCSandbox/Processor/ShaderParams.cs
++++ b/USCSandbox/Processor/ShaderParams.cs
+@@ -89,6 +89,7 @@ namespace USCSandbox.Processor
+             ConstBindings.AddRange(commonConstBindings);
+ 
+             TextureParameters.AddRange(progInfo.CommonTextureParameters);
++            Buffers.AddRange(progInfo.CommonBufferParams);
+         }
+     }
+ }
+\ No newline at end of file
+diff --git a/USCSandbox/Processor/ShaderProcessor.cs b/USCSandbox/Processor/ShaderProcessor.cs
+index 62ab00d..3b55c7c 100644
+--- a/USCSandbox/Processor/ShaderProcessor.cs
++++ b/USCSandbox/Processor/ShaderProcessor.cs
+@@ -435,6 +435,14 @@ namespace USCSandbox.Processor
+                     declaredCBufs.Add(name);
+                 }
+             }
++            foreach (BufferBinding buffer in shaderParams.Buffers)
++            {
++                if (declaredCBufs.Add(buffer.Name))
++                {
++                    sb.Append(new string(' ', depth * 4));
++                    sb.AppendLine($"StructuredBuffer {buffer.Name}; // {buffer.Index}, element type not recorded");
++                }
++            }
+             return sb.ToString();
+         }
+ 
+diff --git a/USCSandbox/UltraShaderConverter/DirectXDisassembler/Blocks/SHDR.cs b/USCSandbox/UltraShaderConverter/DirectXDisassembler/Blocks/SHDR.cs
+index 8f297b6..1bef369 100644
+--- a/USCSandbox/UltraShaderConverter/DirectXDisassembler/Blocks/SHDR.cs
++++ b/USCSandbox/UltraShaderConverter/DirectXDisassembler/Blocks/SHDR.cs
+@@ -541,6 +541,8 @@
+         public int tgsmStride;
+         public int tgsmCount;
+ 
++        public int structuredStride; // dcl_resource_structured
++
+         public SHDRInstructionOperand[] operands = Array.Empty<SHDRInstructionOperand>();
+ 
+         private static readonly string[] nameTokens =
+@@ -589,6 +591,15 @@
+                     };
+                     break;
+                 }
++                case Opcode.dcl_resource_structured:
++                {
++                    operands = new SHDRInstructionOperand[1]
++                    {
++                        new SHDRInstructionOperand(reader)
++                    };
++                    structuredStride = reader.ReadInt32();
++                    break;
++                }
+                 case Opcode.dcl_indexrange:
+                 {
+                     break;
+diff --git a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILSamplerMetadder.cs b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILSamplerMetadder.cs
+index a1f4bd3..7b36d46 100644
+--- a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILSamplerMetadder.cs
++++ b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILSamplerMetadder.cs
+@@ -68,7 +68,14 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL.Metadders
+ 
+                         if (texParam == null)
+                         {
+-                            Logger.Warning($"Could not find texture parameter for resource {operand}");
++                            BufferBinding? bufParam = shaderParams.Buffers.FirstOrDefault(p => p.Index == operand.registerIndex);
++                            if (bufParam == null)
++                            {
++                                Logger.Warning($"Could not find texture or buffer parameter for resource {operand}");
++                                continue;
++                            }
++                            operand.metadataName = bufParam.Name;
++                            operand.metadataNameAssigned = true;
+                             continue;
+                         }
+ 
+diff --git a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+index 3b2dcb9..61eabf9 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+@@ -22,6 +22,8 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+ 
+         private Dictionary<int, ResourceDimension> _resourceToDimension;
+ 
++        private Dictionary<int, int> _resourceToStride; // structured buffer register -> element bytes
++
+         public DirectXProgramToUSIL(DirectXCompiledShader dxShader)
+         {
+             _dxShader = dxShader;
+@@ -120,10 +122,12 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+                 ////dec
+                 { Opcode.dcl_temps, new InstHandler(HandleTemps) },
+                 { Opcode.dcl_resource, new InstHandler(HandleResource) },
++                { Opcode.dcl_resource_structured, new InstHandler(HandleResourceStructured) },
+                 { Opcode.customdata, new InstHandler(HandleCustomData) }
+             };
+ 
+             _resourceToDimension = new Dictionary<int, ResourceDimension>();
++            _resourceToStride = new Dictionary<int, int>();
+         }
+ 
+         public void Convert()
+@@ -1735,7 +1739,8 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+             FillUSILOperand(dest, usilDest, dest.swizzle, false);
+             FillUSILOperand(srcAddress, usilSrcAddress, srcAddress.swizzle, true);
+             FillUSILOperand(srcByteOffset, usilSrcByteOffset, srcByteOffset.swizzle, true);
+-            FillUSILOperand(src0, usilSrc0, src0.swizzle, false);
++            // The buffer's swizzle picks, per destination component, a dword from the byte offset on.
++            FillUSILOperand(src0, usilSrc0, MapMask(dest.swizzle, src0.swizzle), false);
+ 
+             usilInst.instructionType = USILInstructionType.LoadResourceStructured;
+ 
+@@ -1744,7 +1749,8 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+             {
+                 usilSrcAddress,
+                 usilSrcByteOffset,
+-                usilSrc0
++                usilSrc0,
++                new USILOperand(_resourceToStride.GetValueOrDefault(src0.arraySizes[0]))
+             };
+ 
+             Instructions.Add(usilInst);
+@@ -2269,6 +2275,11 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+             _resourceToDimension[regIndex] = dimension;
+         }
+ 
++        private void HandleResourceStructured(SHDRInstruction inst)
++        {
++            _resourceToStride[inst.declData.operands[0].arraySizes[0]] = inst.declData.structuredStride;
++        }
++
+         private void HandleCustomData(SHDRInstruction inst)
+         {
+             USILLocal local = new USILLocal("const float4", "icb", USILLocalType.Vector4, true);
+diff --git a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+index a6f0b32..cc548ef 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+@@ -697,14 +697,20 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+ 
++        // A buffer of single dwords reads as name[index]; others as the dwords from the byte offset of the element, picked
++        // by the swizzle. The element type is not recorded, so values print untyped.
+         private void HandleLoadResourceStructured(USILInstruction inst)
+         {
+-            // todo (won't work because struct doesn't exist)
+-            // DXDecompiler: ((float4[arraySize])_Buffer.Load(srcAddress))[srcByteOffset / 16];
+-            // 3DMigoto: _Buffer[srcAddress].val[srcByteOffset/4]; (with /4 literally part of the output lmao)
+-            // yo idk
+-            List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"((float4[1]){srcOps[2]}.Load({srcOps[0]}))[{srcOps[1].immValueInt[0] / 16}]";
++            List<USILOperand> srcOps = inst.srcOperands; // index, byte offset, buffer, stride
++            USILOperand buffer = srcOps[2];
++            int stride = srcOps[3].immValueInt[0];
++            string name = buffer.metadataNameAssigned ? buffer.metadataName : $"rsc{buffer.registerIndex}";
++            bool singleDword = stride == 4 && srcOps[1].operandType == USILOperandType.ImmediateInt
++                && srcOps[1].immValueInt[0] == 0 && buffer.mask.All(c => c == 0);
++            string swizzle = string.Concat(buffer.mask.Select(c => "xyzw"[c]));
++            string value = singleDword
++                ? $"{name}[{srcOps[0]}]"
++                : $"{name}.Load4({srcOps[0]} * {stride} + {srcOps[1]}).{swizzle}";
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+-- 
+2.50.1 (Apple Git-155)
+

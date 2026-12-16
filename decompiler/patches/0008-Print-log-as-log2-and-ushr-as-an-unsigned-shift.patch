@@ -1,0 +1,48 @@
+From 3137618fdee6da7d4476f660f9f91506b1cd47f2 Mon Sep 17 00:00:00 2001
+From: sp00ktober <ezra.knobloch@protonmail.com>
+Date: Sat, 12 Dec 2026 13:26:56 +0100
+Subject: [PATCH] Print log as log2 and ushr as an unsigned shift
+
+---
+ .../UShader/DirectX/DirectXProgramToUSIL.cs                  | 1 +
+ .../UShader/Function/UShaderFunctionToHLSL.cs                | 5 +++--
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+index 61eabf9..c24e26d 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+@@ -1322,6 +1322,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+                 usilSrc1
+             };
+             usilInst.isIntVariant = true;
++            usilInst.isIntUnsigned = inst.opcode == Opcode.ushr;
+ 
+             Instructions.Add(usilInst);
+         }
+diff --git a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+index cc548ef..ec096a0 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/Function/UShaderFunctionToHLSL.cs
+@@ -354,7 +354,7 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+         private void HandleLogarithm2(USILInstruction inst)
+         {
+             List<USILOperand> srcOps = inst.srcOperands;
+-            string value = $"log({srcOps[0]})";
++            string value = $"log2({srcOps[0]})";
+             string comment = CommentString(inst);
+             AppendLine($"{comment}{inst.destOperand} = {value};");
+         }
+@@ -549,7 +549,8 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Functi
+             }
+             else
+             {
+-                op0Text = $"int{op0IntSize}({srcOp0})";
++                // ushr shifts in zeros, ishr the sign bit.
++                op0Text = $"{(inst.isIntUnsigned ? "uint" : "int")}{op0IntSize}({srcOp0})";
+             }
+ 
+             if (srcOp1.operandType == USILOperandType.ImmediateInt)
+-- 
+2.50.1 (Apple Git-155)
+

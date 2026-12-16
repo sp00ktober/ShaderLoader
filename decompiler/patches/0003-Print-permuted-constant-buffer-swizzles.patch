@@ -1,0 +1,27 @@
+From 5a4d40d5ee19fe9a8985de6205478dc57c3f3d0a Mon Sep 17 00:00:00 2001
+From: sp00ktober <ezra.knobloch@protonmail.com>
+Date: Sat, 12 Dec 2026 10:56:29 +0100
+Subject: [PATCH 3/3] Print permuted constant buffer swizzles
+
+A mask covering a whole float3/float4 parameter was hidden even when permuted, so _Rotation.zzxy printed as _Rotation.
+---
+ .../UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
+index 4123eb1..8128776 100644
+--- a/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
++++ b/USCSandbox/UltraShaderConverter/USIL/Metadders/USILCBufferMetadder.cs
+@@ -170,7 +170,8 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.USIL.Metadders
+                     operand.metadataNameAssigned = true;
+                     operand.metadataNameWithArray = param.ArraySize > 1;
+ 
+-                    if (cbMasks.Count == maxRowOrColumnLength && !param.IsMatrix)
++                    // Only an identity mask covering the whole param may be hidden; a permuted one (e.g. _Rotation.zzxy) must print.
++                    if (cbMasks.Count == maxRowOrColumnLength && !param.IsMatrix && cbMasks.Select((m, i) => m == i).All(x => x))
+                     {
+                         operand.displayMask = false;
+                     }
+-- 
+2.50.1 (Apple Git-155)
+

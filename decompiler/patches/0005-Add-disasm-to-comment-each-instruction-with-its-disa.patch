@@ -1,0 +1,78 @@
+From 2aec4df2681c5274e00eb5ac5f379e726e8c8611 Mon Sep 17 00:00:00 2001
+From: sp00ktober <ezra.knobloch@protonmail.com>
+Date: Sat, 12 Dec 2026 13:18:12 +0100
+Subject: [PATCH 5/7] Add --disasm to comment each instruction with its
+ disassembly
+
+---
+ USCSandbox/Program.cs                           |  6 +++++-
+ .../UShader/DirectX/DirectXProgramToUSIL.cs     | 17 +++++++++++++++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/USCSandbox/Program.cs b/USCSandbox/Program.cs
+index b015030..47df478 100644
+--- a/USCSandbox/Program.cs
++++ b/USCSandbox/Program.cs
+@@ -11,12 +11,13 @@ namespace USCSandbox
+         {
+             if (args.Length < 1)
+             {
+-                Console.WriteLine("USCS [bundle path] [assets path] [shader path id] <--platform> <--version> <--all>");
++                Console.WriteLine("USCS [bundle path] [assets path] [shader path id] <--platform> <--version> <--all> <--disasm>");
+                 Console.WriteLine("  [bundle path (or \"null\" for no bundle)]");
+                 Console.WriteLine("  [assets path (or file name in bundle)]");
+                 Console.WriteLine("  [shader path id (or --all to load all shaders)]");
+                 Console.WriteLine("  --platform <[d3d11, Switch] (or skip this arg for d3d11)>");
+                 Console.WriteLine("  --version <unity version override>");
++                Console.WriteLine("  --disasm (comment each instruction with its disassembly)");
+                 return;
+             }
+ 
+@@ -44,6 +45,9 @@ namespace USCSandbox
+                         case "--all":
+                             allSet = true;
+                             break;
++                        case "--disasm":
++                            AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.DirectX.DirectXProgramToUSIL.EmitDisassembly = true;
++                            break;
+                         default:
+                             Console.WriteLine($"Optional argmuent {arg} is invalid.");
+                             return;
+diff --git a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+index bbfe477..67c4e8d 100644
+--- a/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
++++ b/USCSandbox/UltraShaderConverter/UShader/DirectX/DirectXProgramToUSIL.cs
+@@ -131,6 +131,9 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+             ConvertOutputs();
+         }
+ 
++        // Set by --disasm: precede each instruction's HLSL with its disassembly as a comment.
++        public static bool EmitDisassembly;
++
+         private void ConvertInstructions()
+         {
+             SHDR shdr = _dxShader.Shdr;
+@@ -141,6 +144,20 @@ namespace AssetRipper.Export.Modules.Shaders.UltraShaderConverter.UShader.Direct
+             for (int i = 0; i < instructions.Count; i++)
+             {
+                 SHDRInstruction inst = instructions[i];
++                if (EmitDisassembly && !SHDRInstruction.IsDeclaration(inst.opcode))
++                {
++                    int ignoreDisasm = 0;
++                    Instructions.Add(new USILInstruction
++                    {
++                        instructionType = USILInstructionType.Comment,
++                        destOperand = new USILOperand
++                        {
++                            comment = DirectXDisassemblyHelper.DisassembleInstruction(inst, ref ignoreDisasm),
++                            operandType = USILOperandType.Comment
++                        },
++                        srcOperands = new List<USILOperand>()
++                    });
++                }
+                 if (_instructionHandlers.ContainsKey(inst.opcode))
+                 {
+                     _instructionHandlers[inst.opcode](inst);
+-- 
+2.50.1 (Apple Git-155)
+
