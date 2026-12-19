@@ -67,6 +67,7 @@ internal static class Loader
             yield break;
         }
         var clock = Stopwatch.StartNew();
+        long before = WorkingSetMb().Now;
         HlslCompiler compiler;
         try
         {
@@ -96,7 +97,7 @@ internal static class Loader
                 screen.Show(0.99f * run.Taken / run.Total, $"ShaderLoader {run.Taken}/{run.Total}");
                 yield return null;
             }
-            Summary(run, compiler, threads, builder, clock.Elapsed.TotalSeconds, sets.Count);
+            Summary(run, compiler, threads, builder, clock.Elapsed.TotalSeconds, sets.Count, before);
         }
     }
 
@@ -137,7 +138,7 @@ internal static class Loader
         return text.Length > 600 ? text.Substring(0, 600) + "..." : text;
     }
 
-    private static void Summary(ShaderRun run, HlslCompiler compiler, int threads, ShaderBuilder builder, double seconds, int sets)
+    private static void Summary(ShaderRun run, HlslCompiler compiler, int threads, ShaderBuilder builder, double seconds, int sets, long before)
     {
         string how = run.Built + run.Failed == 0 ? "the cache served all" : $"compiled with {compiler.ModulePath} {compiler.Version}";
         string pruned = run.Pruned > 0 ? $", {run.Pruned} stale cache files deleted" : "";
@@ -145,7 +146,7 @@ internal static class Loader
         if (run.Built > 0)
         {
             double Sum(string step) { lock (builder.Timings) return builder.Timings.Where(t => t.Compiler == step || (step == "compile" && t.Index >= 0)).Sum(t => t.Ms) / 1000; }
-            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; peak working set {PeakWorkingSetMb()} MB");
+            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; working set {before} MB before, peak {WorkingSetMb().Peak} MB");
         }
     }
 
@@ -162,17 +163,17 @@ internal static class Loader
     [DllImport("kernel32")]
     private static extern IntPtr GetCurrentProcess();
 
-    // The process's peak working set (Process.PeakWorkingSet64 reads 0 under Wine's Mono), or 0.
-    private static long PeakWorkingSetMb()
+    // The process's working set now and at its peak in MB (Process.PeakWorkingSet64 reads 0 under Wine's Mono), or 0.
+    private static (long Now, long Peak) WorkingSetMb()
     {
         try
         {
-            return K32GetProcessMemoryInfo(GetCurrentProcess(), out var c, (uint)Marshal.SizeOf(typeof(MemoryCounters))) ? (long)c.PeakWorkingSet >> 20 : 0;
+            return K32GetProcessMemoryInfo(GetCurrentProcess(), out var c, (uint)Marshal.SizeOf(typeof(MemoryCounters))) ? ((long)c.WorkingSet >> 20, (long)c.PeakWorkingSet >> 20) : (0, 0);
         }
         catch (Exception e)
         {
             Plugin.Log.LogWarning("no memory counters: " + e.Message);
-            return 0;
+            return (0, 0);
         }
     }
 

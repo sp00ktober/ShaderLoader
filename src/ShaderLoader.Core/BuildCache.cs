@@ -60,7 +60,8 @@ public sealed class BuildCache
     // Writes the file whole or not at all. Throws IOException when it cannot.
     public void Write(string file, string key, byte[] bundle)
     {
-        Directory.CreateDirectory(Dir);
+        if (!Directory.Exists(Dir))
+            Directory.CreateDirectory(Dir);
         string path = Path.Combine(Dir, file), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

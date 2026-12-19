@@ -93,6 +93,8 @@ public sealed class ShaderRun : IDisposable
         _started = true;
         try
         {
+            // Once, here: Mono can throw from CreateDirectory when two threads create the folder at the same time.
+            Directory.CreateDirectory(_cache.Dir);
             Pruned = _cache.Prune(new HashSet<string>(_items.Select(i => i.File)));
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)

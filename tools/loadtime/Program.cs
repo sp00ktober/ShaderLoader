@@ -23,6 +23,11 @@ foreach (int threads in args.Skip(5).Select(int.Parse))
         Console.WriteLine($"{threads} threads, {pass}: {clock.Elapsed.TotalSeconds:F1} s; {run.Cached} cached, {run.Built} built, {run.Failed} failed; " +
             $"summed seconds: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; " +
             $"peak working set {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB; bundles {results.Where(r => r.Ok).Sum(r => (long)r.Bundle.Length) >> 20} MB");
+        // The same input must give the same bytes whatever the thread count and the cache.
+        var all = results.Where(r => r.Ok).OrderBy(r => r.Shader, StringComparer.Ordinal).SelectMany(r => r.Bundle).ToArray();
+        Console.WriteLine($"  hash of all bundles {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(all))[..16]}");
+        File.WriteAllLines(Path.Combine(Path.GetDirectoryName(cache.TrimEnd('\\', '/'))!, $"hashes-{threads}-{pass.Split(' ')[0]}.tsv"),
+            results.Where(r => r.Ok).OrderBy(r => r.Shader, StringComparer.Ordinal).Select(r => r.Shader + "\t" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(r.Bundle))[..16]));
         foreach (var r in results.Where(r => !r.Ok).Take(5))
             Console.WriteLine($"  {r.Shader}: {r.Error.Split('\n')[0]}");
     }

@@ -23,6 +23,7 @@ public sealed class ShaderBuilder : IDisposable
     private readonly string _dataDir;
     private Dictionary<string, (AssetsFileInstance File, AssetFileInfo Info)> _byName;
     private string _templateHash;
+    private readonly List<AssetsFileExternal> _templateExternals;
 
     // Per step: the shader, blob index (-1 for the decompile of all of it), stage, compiler DLL ("decompile", "edit") and time.
     public readonly List<(string Shader, int Index, string Stage, string Compiler, double Ms)> Timings =
@@ -35,6 +36,7 @@ public sealed class ShaderBuilder : IDisposable
         _templateBytes = template;
         _bundle = _manager.LoadBundleFile(new MemoryStream(template), "template", true);
         _template = _manager.LoadAssetsFileFromBundle(_bundle, 0, false);
+        _templateExternals = _template.file.Metadata.Externals.ToList();
         _shaderType = new AssetTypeTemplateField();
         _shaderType.FromTypeTree(_template.file.Metadata.FindTypeTreeTypeByID((int)AssetClassID.Shader));
     }
@@ -227,6 +229,9 @@ public sealed class ShaderBuilder : IDisposable
 
     private byte[] WriteBundle(AssetsFileInstance file, AssetTypeValueField shader)
     {
+        // Each bundle starts from the template's own externals, so its bytes do not depend on what was built before it.
+        _template.file.Metadata.Externals.Clear();
+        _template.file.Metadata.Externals.AddRange(_templateExternals);
         foreach (var dep in shader["m_Dependencies.Array"].Children)
             Relink(file, dep);
         foreach (var texture in shader["m_NonModifiableTextures.Array"].Children)
