@@ -57,40 +57,30 @@ public sealed class BuildCache
         }
     }
 
-    // Writes the file whole or not at all. Throws IOException when it cannot.
+    // Writes the file. A write that stops half way leaves a file Read does not trust. Throws IOException when it cannot.
+    // (Not through a temporary file and a rename: under Wine's Mono the rename fails with no error code when several
+    // threads write at once.)
     public void Write(string file, string key, byte[] bundle)
     {
         if (!Directory.Exists(Dir))
             Directory.CreateDirectory(Dir);
-        string path = Path.Combine(Dir, file), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        using (var stream = File.Create(Path.Combine(Dir, file)))
         {
-            using (var stream = File.Create(temp))
-            {
-                stream.Write(Magic, 0, Magic.Length);
-                stream.Write(Hex(key), 0, 32);
-                stream.Write(BitConverter.GetBytes((long)bundle.Length), 0, 8);
-                stream.Write(Hashing.Sha256(bundle), 0, 32);
-                stream.Write(bundle, 0, bundle.Length);
-            }
-            if (File.Exists(path))
-                File.Delete(path);
-            File.Move(temp, path);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-                File.Delete(temp);
+            stream.Write(Magic, 0, Magic.Length);
+            stream.Write(Hex(key), 0, 32);
+            stream.Write(BitConverter.GetBytes((long)bundle.Length), 0, 8);
+            stream.Write(Hashing.Sha256(bundle), 0, 32);
+            stream.Write(bundle, 0, bundle.Length);
         }
     }
 
-    // Deletes every cache file (and left-over temporary file) that is not one of keep. Returns how many.
+    // Deletes every cache file that is not one of keep. Returns how many.
     public int Prune(ICollection<string> keep)
     {
         if (!Directory.Exists(Dir))
             return 0;
         int removed = 0;
-        foreach (string path in Directory.GetFiles(Dir).Where(p => p.EndsWith(Extension, StringComparison.Ordinal) || p.EndsWith(".tmp", StringComparison.Ordinal)))
+        foreach (string path in Directory.GetFiles(Dir).Where(p => p.EndsWith(Extension, StringComparison.Ordinal)))
         {
             if (keep.Contains(Path.GetFileName(path)))
                 continue;

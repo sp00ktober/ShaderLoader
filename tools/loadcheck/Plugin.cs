@@ -16,7 +16,7 @@ namespace LoadCheck;
 [BepInDependency(ShaderLoader.Plugin.Guid)]
 public sealed class Plugin : BaseUnityPlugin
 {
-    private const string Bad = "VF Shaders/Forward/VFF Water", Good = "VF Shaders/Forward/VFF Water GI";
+    private const string Bad = "VF Shaders/Forward/VFF Water", Good = "VF Shaders/Forward/PBR Standard";
     private string[] _lit = new string[0];
 
     private void Awake()
