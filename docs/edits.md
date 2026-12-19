@@ -54,6 +54,7 @@ Values are scalars in static single assignment form, taken from the instruction 
 | `x.Meets(input)` | whether the value ever flows into one that also depends on `input` |
 | `x.Reaches(value)` | whether the value flows into this one. Tells the uses of a shared value apart, where `Meets` is true for nearly all |
 | `x.Scales(input)` | all first joins with `input` are `Scale`; throws if some are and some are not |
+| `v.Again(from, expr)` | an expression: `v` computed again with `expr` in place of the value `from`. Between the two only float arithmetic with constants is allowed, else it throws. For a value whose uses need different inputs, without naming the game's constants |
 | `set.One()`, `set.Exactly(n)`, `set.Where(...)` | the set, checked |
 
 `Joins`, `Meets`, `Reaches` and `Scales` work on a value and on a single use.
