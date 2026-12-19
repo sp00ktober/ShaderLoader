@@ -10,5 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/ShaderLoader.Core/HlslCompiler.cs" Link="HlslCompiler.cs" />
+    <Compile Include="../../src/ShaderLoader.Core/IHlslCompiler.cs" Link="IHlslCompiler.cs" />
+    <Compile Include="../../src/ShaderLoader.Core/Hashing.cs" Link="Hashing.cs" />
   </ItemGroup>
 </Project>

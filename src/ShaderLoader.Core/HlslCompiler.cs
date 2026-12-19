@@ -7,7 +7,7 @@ namespace ShaderLoader;
 // D3DCompile from a d3dcompiler DLL given by path or by name, or vkd3d's D3DCompile2VKD3D (what Wine's builtin
 // d3dcompiler_47 calls) from Wine's wined3d.dll. Under Wine a native copy must have another file name: Wine loads what it
 // holds for a known DLL name even when given a path.
-public sealed class HlslCompiler : IDisposable
+public sealed class HlslCompiler : IHlslCompiler, IDisposable
 {
     public const uint OptimizationLevel3 = 1 << 15;
     public const uint IeeeStrictness = 1 << 13;
@@ -44,12 +44,44 @@ public sealed class HlslCompiler : IDisposable
     [DllImport("kernel32")]
     private static extern bool FreeLibrary(IntPtr module);
 
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetModuleFileNameW(IntPtr module, StringBuilder path, uint size);
+
     private IntPtr _module;
     private readonly D3DCompileFn _compile;
     private readonly Vkd3dCompileFn _vkd3d;
     private readonly D3DDisassembleFn _disassemble;
 
     public string Dll { get; }
+
+    private string _path, _identity;
+
+    // The file the module was loaded from (what a name resolved to), or the name when the system gives none.
+    public string ModulePath => _path ??= ResolvePath();
+
+    // The file's version, e.g. 10.0.19041.1, or "" when it has none.
+    public string Version
+    {
+        get
+        {
+            try
+            {
+                return System.IO.File.Exists(ModulePath) ? System.Diagnostics.FileVersionInfo.GetVersionInfo(ModulePath).FileVersion ?? "" : "";
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+    }
+
+    public string Identity => _identity ??= System.IO.File.Exists(ModulePath) ? ModulePath + "|" + Hashing.Hex(Hashing.Sha256(ModulePath)) : ModulePath;
+
+    private string ResolvePath()
+    {
+        var path = new StringBuilder(1024);
+        return _module != IntPtr.Zero && GetModuleFileNameW(_module, path, (uint)path.Capacity) > 0 ? path.ToString() : Dll;
+    }
 
     public HlslCompiler(string dll)
     {

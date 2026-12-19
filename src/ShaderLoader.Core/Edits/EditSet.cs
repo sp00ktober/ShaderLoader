@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Reflection;
+
 namespace ShaderLoader.Edits;
 
 // The edits one mod makes to a game shader (or a family of them), as the builder applies them: the mod's own HLSL and
@@ -67,6 +70,67 @@ public sealed class EditSet : IShaderEdits
     {
         _steps.Add(new Step { Filter = filter, Edit = edit, Keywords = keywords });
         return this;
+    }
+
+    // What the result of this set depends on, as bytes for a cache key: its data, and for every filter and edit the module
+    // it comes from (its version id changes with every build of the mod) and the plain values its closure holds.
+    public byte[] Fingerprint()
+    {
+        using (var stream = new MemoryStream())
+        using (var w = new BinaryWriter(stream))
+        {
+            w.Write(Id);
+            w.Write(Shaders.Count);
+            foreach (string shader in Shaders)
+                w.Write(shader);
+            w.Write(_parts.Prelude.Count);
+            foreach (string prelude in _parts.Prelude)
+                w.Write(prelude);
+            w.Write(_parts.Inputs.Count);
+            foreach (var (type, name, count) in _parts.Inputs)
+            {
+                w.Write(type);
+                w.Write(name);
+                w.Write(count);
+            }
+            w.Write(_parts.Textures.Count);
+            foreach (var (type, name) in _parts.Textures)
+            {
+                w.Write(type);
+                w.Write(name);
+            }
+            w.Write(_tags.Count);
+            foreach (var (name, value) in _tags)
+            {
+                w.Write(name);
+                w.Write(value);
+            }
+            w.Write(_steps.Count);
+            foreach (Step step in _steps)
+            {
+                w.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
+                Write(w, step.Filter);
+                Write(w, step.Edit);
+            }
+            w.Flush();
+            return stream.ToArray();
+        }
+    }
+
+    private static void Write(BinaryWriter w, Delegate d)
+    {
+        var method = d.Method;
+        w.Write(method.Module.ModuleVersionId.ToByteArray());
+        w.Write(method.MetadataToken);
+        for (Type type = d.Target?.GetType(); type != null && type != typeof(object); type = type.BaseType)
+        {
+            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).OrderBy(f => f.Name, StringComparer.Ordinal))
+            {
+                object value = field.GetValue(d.Target);
+                w.Write(field.Name);
+                w.Write(value is string || value is Enum || (value != null && value.GetType().IsPrimitive) ? Convert.ToString(value, CultureInfo.InvariantCulture) : "");
+            }
+        }
     }
 
     public IEnumerable<EditedProgram> Apply(IReadOnlyList<SourceProgram> programs)
