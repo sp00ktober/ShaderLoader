@@ -44,15 +44,15 @@ public sealed class ShaderRun : IDisposable
     private int _next = -1, _taken, _hits, _built, _failed;
     private bool _started;
 
-    // sets: each set builds every shader it names. version: the loader's, part of every key. dumpDir: when set, the decompile
+    // sets: each set builds every shader it names. Every key holds this assembly's build id. dumpDir: when set, the decompile
     // and the edited HLSL of every shader go there, also for one that fails.
-    public ShaderRun(IEnumerable<EditSet> sets, ShaderBuilder builder, IHlslCompiler compiler, string cacheDir, int threads, string version, string dumpDir = null)
+    public ShaderRun(IEnumerable<EditSet> sets, ShaderBuilder builder, IHlslCompiler compiler, string cacheDir, int threads, string dumpDir = null)
     {
         _builder = builder;
         _compiler = compiler;
         _cache = new BuildCache(cacheDir);
         _dumpDir = dumpDir;
-        var common = Hashing.Sha256(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", "slc1", version, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
+        var common = Hashing.Sha256(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", "slc1", typeof(ShaderRun).Module.ModuleVersionId, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
         foreach (EditSet set in sets)
         {
             var fingerprint = set.Fingerprint();

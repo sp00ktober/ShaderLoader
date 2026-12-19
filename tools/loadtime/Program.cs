@@ -17,7 +17,7 @@ foreach (int threads in args.Skip(5).Select(int.Parse))
     {
         var clock = Stopwatch.StartNew();
         using var builder = new ShaderBuilder(data, template);
-        using var run = new ShaderRun(new[] { Set() }, builder, compiler, cache, threads, "loadtime");
+        using var run = new ShaderRun(new[] { Set() }, builder, compiler, cache, threads);
         var results = run.Results().ToList();
         double Sum(string step) { lock (builder.Timings) return builder.Timings.Where(t => t.Compiler == step || (step == "compile" && t.Index >= 0)).Sum(t => t.Ms) / 1000; }
         Console.WriteLine($"{threads} threads, {pass}: {clock.Elapsed.TotalSeconds:F1} s; {run.Cached} cached, {run.Built} built, {run.Failed} failed; " +

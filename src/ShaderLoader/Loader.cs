@@ -86,7 +86,7 @@ internal static class Loader
         string dump = Environment.GetCommandLineArgs().Contains("--shaderloader-dump") ? Path.Combine(Paths.BepInExRootPath, "shaderloader-dump") : null;
         using (var builder = Plugin.NewBuilder())
         using (compiler)
-        using (var run = new ShaderRun(sets, builder, compiler, cacheDir, threads, Plugin.Version, dump))
+        using (var run = new ShaderRun(sets, builder, compiler, cacheDir, threads, dump))
         {
             run.Start();
             double loading = 0, setup = clock.Elapsed.TotalSeconds, first = -1;

@@ -90,7 +90,7 @@ public class RunTests
         Assert.AreEqual(Names.Length, CacheFiles(f).Length);
         var compiler = new FakeCompiler();
         using var builder = RunFixture.Builder(f.Data);
-        using var run = new ShaderRun(new[] { Set() }, builder, compiler, f.Cache, 4, "1");
+        using var run = new ShaderRun(new[] { Set() }, builder, compiler, f.Cache, 4);
         var second = run.Results().ToDictionary(r => r.Shader);
         Assert.IsTrue(second.Values.All(r => r.Cached));
         Assert.AreEqual(0, compiler.Calls);
@@ -100,10 +100,10 @@ public class RunTests
             CollectionAssert.AreEqual(Bytes(first)[i], Bytes(second)[i]);
     }
 
-    private static IEnumerable<string> Keys(RunFixture f, EditSet set, FakeCompiler compiler = null, string version = "1", byte[] template = null)
+    private static IEnumerable<string> Keys(RunFixture f, EditSet set, FakeCompiler compiler = null, byte[] template = null)
     {
         using var builder = new ShaderBuilder(f.Data, template ?? System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
-        using var run = new ShaderRun(new[] { set }, builder, compiler ?? new FakeCompiler(), f.Cache, 1, version);
+        using var run = new ShaderRun(new[] { set }, builder, compiler ?? new FakeCompiler(), f.Cache, 1);
         return run.Keys.Select(k => k.Key).ToList();
     }
 
@@ -123,7 +123,6 @@ public class RunTests
             ["tag"] = Keys(f, Set().Tag("Queue", "Overlay")).ToList(),
             ["variant"] = Keys(f, Set().Variant(p => true, new[] { "KW" }, p => { })).ToList(),
             ["compiler"] = Keys(f, Set(), new FakeCompiler { Identity = "fake-2" }).ToList(),
-            ["loader version"] = Keys(f, Set(), version: "2").ToList(),
             ["template"] = Keys(f, Set(), template: System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")).Concat(new byte[] { 0 }).ToArray()).ToList(),
             ["closure value"] = Keys(f, Closure(1)).ToList(),
         };
@@ -215,7 +214,7 @@ public class RunTests
         string dump = Path.Combine(Path.GetDirectoryName(f.Cache), "dump");
         var broken = new EditSet("broken", Study.Name("InputsVec")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_NoSuchInput", "float4(0, 0, 0, 0)"));
         using var builder = RunFixture.Builder(f.Data);
-        using var run = new ShaderRun(new[] { RunFixture.Tint("good", "InputsBase"), broken }, builder, new FakeCompiler(), f.Cache, 2, "1", dump);
+        using var run = new ShaderRun(new[] { RunFixture.Tint("good", "InputsBase"), broken }, builder, new FakeCompiler(), f.Cache, 2, dump);
         run.Results().ToList();
         Assert.IsTrue(Directory.GetFiles(Path.Combine(dump, "ShaderLoader_Study_InputsBase"), "*.edited.hlsl").Length > 0);
         var vec = Path.Combine(dump, "ShaderLoader_Study_InputsVec");

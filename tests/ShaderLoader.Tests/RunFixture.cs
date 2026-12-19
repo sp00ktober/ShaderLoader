@@ -55,10 +55,10 @@ internal sealed class RunFixture : IDisposable
     public static ShaderBuilder Builder(string data) => new ShaderBuilder(data, System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
 
     // Runs the sets to the end and returns the results by shader.
-    public Dictionary<string, ShaderResult> Run(IEnumerable<EditSet> sets, FakeCompiler compiler = null, int threads = 2, string version = "1", Func<ShaderBuilder, ShaderBuilder> builder = null)
+    public Dictionary<string, ShaderResult> Run(IEnumerable<EditSet> sets, FakeCompiler compiler = null, int threads = 2, Func<ShaderBuilder, ShaderBuilder> builder = null)
     {
         using var b = builder?.Invoke(null) ?? Builder(Data);
-        using var run = new ShaderRun(sets, b, compiler ?? new FakeCompiler(), Cache, threads, version);
+        using var run = new ShaderRun(sets, b, compiler ?? new FakeCompiler(), Cache, threads);
         return run.Results().ToDictionary(r => r.Shader);
     }
 
