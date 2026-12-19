@@ -89,15 +89,23 @@ internal static class Loader
         using (var run = new ShaderRun(sets, builder, compiler, cacheDir, threads, Plugin.Version, dump))
         {
             run.Start();
+            double loading = 0, setup = clock.Elapsed.TotalSeconds, first = -1;
+            int frames = 0;
             while (!run.IsFinished)
             {
                 var frame = Stopwatch.StartNew();
                 while (frame.Elapsed.TotalMilliseconds < FrameBudgetMs && run.TryTake(out var result))
+                {
                     Take(result);
+                    if (first < 0)
+                        first = clock.Elapsed.TotalSeconds;
+                }
+                loading += frame.Elapsed.TotalSeconds;
+                frames++;
                 screen.Show(0.99f * run.Taken / run.Total, $"ShaderLoader {run.Taken}/{run.Total}");
                 yield return null;
             }
-            Summary(run, compiler, threads, builder, clock.Elapsed.TotalSeconds, sets.Count, before);
+            Summary(run, compiler, threads, builder, clock.Elapsed.TotalSeconds, sets.Count, before, loading, frames, setup, first);
         }
     }
 
@@ -138,11 +146,11 @@ internal static class Loader
         return text.Length > 600 ? text.Substring(0, 600) + "..." : text;
     }
 
-    private static void Summary(ShaderRun run, HlslCompiler compiler, int threads, ShaderBuilder builder, double seconds, int sets, long before)
+    private static void Summary(ShaderRun run, HlslCompiler compiler, int threads, ShaderBuilder builder, double seconds, int sets, long before, double loading, int frames, double setup, double first)
     {
         string how = run.Built + run.Failed == 0 ? "the cache served all" : $"compiled with {compiler.ModulePath} {compiler.Version}";
         string pruned = run.Pruned > 0 ? $", {run.Pruned} stale cache files deleted" : "";
-        Plugin.Log.LogInfo($"ShaderLoader: {run.Total} shaders of {sets} sets in {seconds:F1} s: {run.Cached} cached, {run.Built} built, {run.Failed} stay the game's own{pruned}; {how}; {threads} threads");
+        Plugin.Log.LogInfo($"ShaderLoader: {run.Total} shaders of {sets} sets in {seconds:F1} s: {run.Cached} cached, {run.Built} built, {run.Failed} stay the game's own{pruned}; {how}; {threads} threads; {loading:F1} s of it in AssetBundle loading on the main thread, {frames} frames; setup {setup:F1} s, first result at {first:F1} s");
         if (run.Built > 0)
         {
             double Sum(string step) { lock (builder.Timings) return builder.Timings.Where(t => t.Compiler == step || (step == "compile" && t.Index >= 0)).Sum(t => t.Ms) / 1000; }
