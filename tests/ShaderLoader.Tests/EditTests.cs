@@ -22,6 +22,8 @@ public partial class EditTests
 
     private static ParamsBlob Mixed() => new ParamsBlob().Float("_K", 0, 1, 4);
 
+    private static ParamsBlob Shared() => new ParamsBlob().Float("_K", 0, 1, 4);
+
     private static ParamsBlob Suns() => new ParamsBlob().Float("_SunDir", 0, 1, 4).Float("_SunColor", 16, 1, 4).Float("_Sky", 32, 1, 4).Float("_Use", 48);
 
     private static SourceProgram Source(string name, ParamsBlob blob, string[] keywords = null)
@@ -180,6 +182,49 @@ public partial class EditTests
         var x = p.Values(ValueKind.Mul).Single(v => v.Leaves.Contains("_Offset") && v.Uses.Count == 2);
         x.Replace(x.Uses.Take(1), "2.0");
     }));
+
+    // ---- Again
+
+    // The value used twice (scaled, capped): its second use takes the stage input b where the first keeps a.
+    private static string Second(EditProgram p, string expr, string from = "TEXCOORD0")
+    {
+        var m = p.Values(ValueKind.Op).Where(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" })).Single(v => v.Uses.Count == 2);
+        string again = m.Again(p.Interpolant(from), expr);
+        m.Replace(m.Uses.Skip(1), again, p.Interpolant("TEXCOORD1"));
+        return again;
+    }
+
+    [TestMethod]
+    public Task AgainOfASharedValue() => Snapshot(Edited("Shared", Shared(), p => Second(p, "{1}")));
+
+    [TestMethod]
+    public void AgainKeepsTheConstants()
+    {
+        string again = null;
+        Edited("Shared", Shared(), p => again = Second(p, "{1}"));
+        Assert.AreEqual("min(abs((({1}) * 5.0)), 1.0)", again);
+    }
+
+    [TestMethod]
+    public void AgainRefusesWhatIsNotArithmetic()
+    {
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Op).Single(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" }) && v.Uses.Count == 1).Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        StringAssert.Contains(e.Message, "Again");
+    }
+
+    [TestMethod]
+    public void AgainRefusesAnInputOperand()
+    {
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Saturate).Single().Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        StringAssert.Contains(e.Message, "not a constant");
+    }
+
+    [TestMethod]
+    public void AgainRefusesAValueThatDoesNotDependOnFrom()
+    {
+        var e = Throws("Shared", Shared(), p => Second(p, "{1}", "TEXCOORD1"));
+        StringAssert.Contains(e.Message, "does not depend");
+    }
 
     [TestMethod]
     public Task ReplaceSplitMad() => Snapshot(Edited("Split", Split(), p =>

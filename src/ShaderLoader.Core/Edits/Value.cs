@@ -165,6 +165,16 @@ public sealed class Value
         P.Plan.ReplaceUses(uses.ToList(), expr, args);
     }
 
+    // An HLSL expression: this value computed again with expr in place of the value from. Between the two only float
+    // arithmetic (add, mul, div, neg, abs, saturate, min, max) with constants is allowed. expr may hold the {n} slots of
+    // the Replace call it is used in.
+    public string Again(Value from, string expr)
+    {
+        P.Scalar(this, "Again");
+        P.Scalar(from, "Again");
+        return P.Again(Nodes[0], from.Nodes[0], expr);
+    }
+
     public override string ToString() => string.Join(",", Nodes.Select(n => n.Kind.ToString()));
 }
 
