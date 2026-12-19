@@ -10,15 +10,19 @@ namespace ShaderLoader;
 
 // Rebuilds game shaders: reads one from the game's data files with the type tree of a Unity-built template bundle (the
 // data files have none), decompiles each of its D3D11 programs, compiles the HLSL and writes the result as a bundle made
-// from the template. Loading the bundle is the game's side (Plugin.Load).
+// from the template. Loading the bundle is the game's side (Plugin.Load). Safe to share between threads: reading a shader
+// and writing a bundle (one AssetsManager and one template) go one at a time, decompiling, editing and compiling do not.
 public sealed class ShaderBuilder : IDisposable
 {
+    private readonly object _gate = new object();
+    private readonly byte[] _templateBytes;
     private readonly AssetsManager _manager = new AssetsManager();
     private readonly BundleFileInstance _bundle;
     private readonly AssetsFileInstance _template;
     private readonly AssetTypeTemplateField _shaderType;
     private readonly string _dataDir;
     private Dictionary<string, (AssetsFileInstance File, AssetFileInfo Info)> _byName;
+    private string _templateHash;
 
     // Per step: the shader, blob index (-1 for the decompile of all of it), stage, compiler DLL ("decompile", "edit") and time.
     public readonly List<(string Shader, int Index, string Stage, string Compiler, double Ms)> Timings =
@@ -28,11 +32,27 @@ public sealed class ShaderBuilder : IDisposable
     public ShaderBuilder(string dataDir, byte[] template)
     {
         _dataDir = dataDir;
+        _templateBytes = template;
         _bundle = _manager.LoadBundleFile(new MemoryStream(template), "template", true);
         _template = _manager.LoadAssetsFileFromBundle(_bundle, 0, false);
         _shaderType = new AssetTypeTemplateField();
         _shaderType.FromTypeTree(_template.file.Metadata.FindTypeTreeTypeByID((int)AssetClassID.Shader));
     }
+
+    // The game's data files (name, size, time) the shaders are read from, without opening them: what the result depends on.
+    public string DataFingerprint()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var path in Directory.GetFiles(_dataDir, "*.assets").OrderBy(p => p, StringComparer.Ordinal))
+        {
+            var info = new FileInfo(path);
+            text.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+        }
+        return text.ToString();
+    }
+
+    // A hash of the template bundle.
+    public string TemplateHash => _templateHash ??= Hashing.Hex(Hashing.Sha256(_templateBytes));
 
     private Dictionary<string, (AssetsFileInstance File, AssetFileInfo Info)> Index()
     {
@@ -55,9 +75,21 @@ public sealed class ShaderBuilder : IDisposable
     // The game shader named name: its file and serialized fields.
     public (AssetsFileInstance File, AssetTypeValueField Shader) Read(string name)
     {
-        if (!Index().TryGetValue(name, out var at))
-            throw new KeyNotFoundException($"no shader '{name}' in {_dataDir}");
-        return (at.File, Value(at.File, at.Info));
+        lock (_gate)
+        {
+            var sw = Stopwatch.StartNew();
+            if (!Index().TryGetValue(name, out var at))
+                throw new KeyNotFoundException($"no shader '{name}' in {_dataDir}");
+            var read = (at.File, Value(at.File, at.Info));
+            Time(name, -1, "all", "read", sw);
+            return read;
+        }
+    }
+
+    private void Time(string shader, int index, string stage, string step, Stopwatch sw)
+    {
+        lock (Timings)
+            Timings.Add((shader, index, stage, step, sw.Elapsed.TotalMilliseconds));
     }
 
     private AssetTypeValueField Value(AssetsFileInstance file, AssetFileInfo info) =>
@@ -77,7 +109,7 @@ public sealed class ShaderBuilder : IDisposable
     {
         var sw = Stopwatch.StartNew();
         var hlsl = VariantWriter.Hlsl(shader, blob, UnityVersion(file));
-        Timings.Add((name, -1, "all", "decompile", sw.Elapsed.TotalMilliseconds));
+        Time(name, -1, "all", "decompile", sw);
         return hlsl;
     }
 
@@ -93,7 +125,7 @@ public sealed class ShaderBuilder : IDisposable
     // keywords, becomes a new variant next to it; inputs the compiled code binds and the program's parameters lack are added
     // (see Inputs). Throws when an edit does not fit or a program does not compile, so a shader is either all rebuilt or not
     // at all. The same call gives the same bytes.
-    public byte[] Build(string name, HlslCompiler compiler, IShaderEdits edits = null) =>
+    public byte[] Build(string name, IHlslCompiler compiler, IShaderEdits edits = null) =>
         Build(name, p => Compile(name, compiler, p), edits);
 
     // The same, with compile turning an edited program's HLSL into DXBC.
@@ -168,21 +200,32 @@ public sealed class ShaderBuilder : IDisposable
         var sw = Stopwatch.StartNew();
         var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
         var edited = edits.Apply(blob.PassPrograms().Select(p => new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version), name)).ToList()).ToList();
-        Timings.Add((name, -1, "all", "edit", sw.Elapsed.TotalMilliseconds));
+        Time(name, -1, "all", "edit", sw);
         return edited;
     }
 
-    private byte[] Compile(string name, HlslCompiler compiler, EditedProgram p)
+    private byte[] Compile(string name, IHlslCompiler compiler, EditedProgram p)
     {
         uint flags = HlslCompiler.OptimizationLevel3 | (p.Source.Strict ? HlslCompiler.IeeeStrictness : 0);
         var sw = Stopwatch.StartNew();
         var code = compiler.Compile(p.Hlsl, "main", p.Source.Target, flags, out var errors);
-        Timings.Add((name, p.Source.Index, p.Source.Stage, compiler.Dll, sw.Elapsed.TotalMilliseconds));
+        Time(name, p.Source.Index, p.Source.Stage, compiler.Dll, sw);
         return code ?? throw new InvalidOperationException($"{name} program {p.Source.Index} ({p.Source.Stage}): {errors}");
     }
 
     // The template bundle with shader, read from file, in its place.
     public byte[] Bundle(AssetsFileInstance file, AssetTypeValueField shader)
+    {
+        lock (_gate)
+        {
+            var sw = Stopwatch.StartNew();
+            var bytes = WriteBundle(file, shader);
+            Time(shader["m_ParsedForm"]["m_Name"].AsString, -1, "all", "bundle", sw);
+            return bytes;
+        }
+    }
+
+    private byte[] WriteBundle(AssetsFileInstance file, AssetTypeValueField shader)
     {
         foreach (var dep in shader["m_Dependencies.Array"].Children)
             Relink(file, dep);

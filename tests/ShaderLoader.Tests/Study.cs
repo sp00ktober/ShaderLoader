@@ -21,6 +21,9 @@ internal static class Study
         return dir.FullName;
     });
 
+    // The folder with the study shaders as a data file.
+    public static string Data => DataDir.Value;
+
     public static string File(string name) => Path.Combine(AppContext.BaseDirectory, name);
 
     public static byte[] Dxbc(string name) => System.IO.File.ReadAllBytes(File(name + ".dxbc"));
