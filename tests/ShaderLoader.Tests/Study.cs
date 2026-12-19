@@ -127,6 +127,8 @@ internal static class Study
         public Stub(Func<IReadOnlyList<SourceProgram>, IEnumerable<EditedProgram>> edits) => _edits = edits;
 
         public IEnumerable<EditedProgram> Apply(IReadOnlyList<SourceProgram> programs) => _edits(programs);
+
+        public IReadOnlyList<(string Name, string Value)> Tags => Array.Empty<(string, string)>();
     }
 }
 

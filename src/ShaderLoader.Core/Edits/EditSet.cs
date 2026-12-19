@@ -13,6 +13,7 @@ public sealed class EditSet : IShaderEdits
 
     private readonly SetParts _parts = new SetParts();
     private readonly List<Step> _steps = new List<Step>();
+    private readonly List<(string Name, string Value)> _tags = new List<(string, string)>();
 
     public EditSet(string id, params string[] shaders)
     {
@@ -44,6 +45,16 @@ public sealed class EditSet : IShaderEdits
         _parts.Textures.Add((type, name));
         return this;
     }
+
+    // A tag of the shader's sub shaders (all of them), such as Queue; replaces one the shader has.
+    public EditSet Tag(string name, string value)
+    {
+        _tags.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        _tags.Add((name, value));
+        return this;
+    }
+
+    public IReadOnlyList<(string Name, string Value)> Tags => _tags;
 
     public EditSet Edit(Func<ProgramInfo, bool> filter, Action<Program> edit)
     {

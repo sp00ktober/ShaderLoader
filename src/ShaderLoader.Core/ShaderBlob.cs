@@ -297,6 +297,29 @@ public sealed class ShaderBlob
         _shader["m_ParsedForm"]["m_SubShaders.Array"][subShader]["m_Passes.Array"][pass][stage == "vs" ? "progVertex" : "progFragment"];
 
     // Makes the use list parameter entry index.
+    // Sets a tag of every sub shader, adding it where missing. Unity stores Queue and IgnoreProjector upper case and the
+    // others as written; an existing tag is found whatever its case, and keeps its name.
+    public void SetTag(string name, string value)
+    {
+        string stored = name.Equals("Queue", StringComparison.OrdinalIgnoreCase) || name.Equals("IgnoreProjector", StringComparison.OrdinalIgnoreCase)
+            ? name.ToUpperInvariant() : name;
+        foreach (var sub in _shader["m_ParsedForm"]["m_SubShaders.Array"].Children)
+        {
+            var tags = sub["m_Tags"]["tags.Array"];
+            var tag = tags.Children.FirstOrDefault(t => t["first"].AsString.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (tag == null)
+            {
+                tag = ValueBuilder.DefaultValueFieldFromArrayTemplate(tags);
+                tag["first"].AsString = stored;
+                // A map: sorted by name.
+                int at = tags.Children.FindIndex(t => string.CompareOrdinal(t["first"].AsString, stored) > 0);
+                tags.Children.Insert(at < 0 ? tags.Children.Count : at, tag);
+                tags.AsArray = new AssetTypeArrayInfo(tags.Children.Count);
+            }
+            tag["second"].AsString = value;
+        }
+    }
+
     public void SetParams(ProgramUse use, int index) =>
         StageProgram(use.SubShader, use.Pass, use.Stage)["m_ParameterBlobIndices.Array"][use.Tier]["Array"][use.Position].AsUInt = (uint)index;
 

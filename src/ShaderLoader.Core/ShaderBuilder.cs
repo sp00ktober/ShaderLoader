@@ -104,6 +104,11 @@ public sealed class ShaderBuilder : IDisposable
         var version = AssetRipper.Primitives.UnityVersion.Parse(UnityVersion(file));
         foreach (var p in edits == null ? Unedited(name, file, shader, blob) : Edited(name, file, blob, edits))
             Apply(blob, p, compile(p), version, edits != null);
+        if (edits != null)
+        {
+            foreach (var (tag, value) in edits.Tags)
+                blob.SetTag(tag, value);
+        }
         blob.Write();
         return Bundle(file, shader);
     }
