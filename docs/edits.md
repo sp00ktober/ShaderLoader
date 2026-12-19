@@ -16,6 +16,7 @@ new EditSet("my.mod", "Game/Shader A", "Game/Shader B")       // one set may ser
     .Prelude(hlsl)                                            // the mod's functions and statics
     .Input("float4", "_My_Dirs", 4)                           // new inputs, bound by name like any Unity property;
     .Texture("Texture2D<float4>", "_ShadowMapTexture")        //   an input the program already has is not added twice
+    .Tag("Queue", "Transparent-1")                         // a SubShader tag
     .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => { ... })
     .Variant(p => p.Is(Stage.Pixel, "FORWARDADD", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => { ... });
 ```
