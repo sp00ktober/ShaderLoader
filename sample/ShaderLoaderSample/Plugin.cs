@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace ShaderLoaderSample;
 
-// Tints "VF Shaders/Forward/PBR Standard" red through one edit: the sun's color is multiplied in the lit pass. The mod
+// Tints "VF Shaders/Forward/PBR Standard" red through one edit: the material's color is multiplied in the lit pass. The mod
 // swaps no material; with --shaderloader-sample it renders an object with the game's shader and with the built one, saves
 // both as PNG, logs pass or fail and quits. That run is the loader's own test in the game.
 [BepInPlugin("shaderloader.sample", "ShaderLoaderSample", "0.1.0")]
@@ -25,10 +25,10 @@ public sealed class Plugin : BaseUnityPlugin
             Shaders.Ready += () => StartCoroutine(Prove());
     }
 
-    // The whole mod: the sun's color of the lit pass, times a red.
+    // The whole mod: the albedo color of the lit pass, times a red.
     public static EditSet Tint() =>
         new EditSet("shaderloader.sample", Target)
-            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.Read("_LightColor0", "_LightColor0 * float4(1.0, 0.3, 0.3, 1.0)"));
+            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.Read("_Color", "_Color * float4(1.0, 0.3, 0.3, 1.0)"));
 
     private IEnumerator Prove()
     {
@@ -57,6 +57,11 @@ public sealed class Plugin : BaseUnityPlugin
             return "fail: the game's shader is not loaded";
         string dir = Path.Combine(Paths.BepInExRootPath, "shaderloader-sample");
         Directory.CreateDirectory(dir);
+        // The game sets these for its scenes; here they are what lights the object.
+        foreach (string name in new[] { "_Global_AmbientColor0", "_Global_AmbientColor1", "_Global_AmbientColor2" })
+            UnityEngine.Shader.SetGlobalColor(name, new Color(0.3f, 0.3f, 0.3f, 1f));
+        foreach (string name in new[] { "_Global_SunsetColor0", "_Global_SunsetColor1", "_Global_SunsetColor2" })
+            UnityEngine.Shader.SetGlobalColor(name, Color.white);
         var (gameMean, builtMean) = (Render(game, Path.Combine(dir, "game.png")), Render(built, Path.Combine(dir, "built.png")));
         string means = $"mean color of the object, game {Format(gameMean)}, built {Format(builtMean)}";
         if (gameMean.r + gameMean.g + gameMean.b < 0.03f)
@@ -67,7 +72,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     private static string Format(Color c) => $"({c.r:F3}, {c.g:F3}, {c.b:F3})";
 
-    // A sphere lit by one sun, seen by one camera, drawn with the shader into a texture; saved as PNG. Returns the mean color
+    // A sphere high above the world's origin (the shader's "up" is away from it), lit by one sun, seen by one camera, drawn with the shader into a texture; saved as PNG. Returns the mean color
     // of the pixels the sphere covers.
     private static Color Render(Shader shader, string png)
     {
@@ -76,7 +81,7 @@ public sealed class Plugin : BaseUnityPlugin
         var previous = RenderTexture.active;
         try
         {
-            root.transform.position = new Vector3(0, -5000, 0);
+            root.transform.position = new Vector3(0, 5000, 0);
             var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             sphere.transform.SetParent(root.transform, false);
             UnityEngine.Object.Destroy(sphere.GetComponent<Collider>());

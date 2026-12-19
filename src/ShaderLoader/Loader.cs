@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using BepInEx;
 using UnityEngine;
 
@@ -144,7 +145,34 @@ internal static class Loader
         if (run.Built > 0)
         {
             double Sum(string step) { lock (builder.Timings) return builder.Timings.Where(t => t.Compiler == step || (step == "compile" && t.Index >= 0)).Sum(t => t.Ms) / 1000; }
-            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; peak working set {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
+            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; peak working set {PeakWorkingSetMb()} MB");
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryCounters
+    {
+        public uint Size, PageFaults;
+        public UIntPtr PeakWorkingSet, WorkingSet, PeakPagedPool, PagedPool, PeakNonPagedPool, NonPagedPool, Pagefile, PeakPagefile;
+    }
+
+    [DllImport("kernel32")]
+    private static extern bool K32GetProcessMemoryInfo(IntPtr process, out MemoryCounters counters, uint size);
+
+    [DllImport("kernel32")]
+    private static extern IntPtr GetCurrentProcess();
+
+    // The process's peak working set (Process.PeakWorkingSet64 reads 0 under Wine's Mono), or 0.
+    private static long PeakWorkingSetMb()
+    {
+        try
+        {
+            return K32GetProcessMemoryInfo(GetCurrentProcess(), out var c, (uint)Marshal.SizeOf(typeof(MemoryCounters))) ? (long)c.PeakWorkingSet >> 20 : 0;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning("no memory counters: " + e.Message);
+            return 0;
         }
     }
 
