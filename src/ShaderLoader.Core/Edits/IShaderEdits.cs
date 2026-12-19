@@ -7,6 +7,9 @@ public interface IShaderEdits
 {
     // The programs that change. Throws EditException when an edit does not fit, and then nothing of the shader changes.
     IEnumerable<EditedProgram> Apply(IReadOnlyList<SourceProgram> programs);
+
+    // SubShader tags to set, as (name, value).
+    IReadOnlyList<(string Name, string Value)> Tags { get; }
 }
 
 // One of the shader's programs and its decompile, not written yet.
