@@ -19,7 +19,7 @@ void run()
     r0.x = asuint(v0.x * _Offset.x);
     o0.w = asuint((asfloat(r0.x)) * (asfloat(r0.x)) + v1.w);
     uint3 mul_8 = asuint(v0.xyz * _Scale.xyz);
-    mul_8.y = asuint((asfloat(mul_8.y)) * 2.0);
+    mul_8.y = asuint(float((asfloat(mul_8.y)) * 2.0));
     o0.xyz = asuint(saturate(asfloat(mul_8) + v1.xyz));
     return;
 }

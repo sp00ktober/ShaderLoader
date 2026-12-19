@@ -25,7 +25,7 @@ void run()
     a17 = asfloat(r0.y);
     r0.xyz = asuint((asfloat(r0.yyy)) * _LightColor.xyz + (asfloat(r0.xxx)));
     r0.w = asuint(dot(_Other.xyz, _LightDir.xyz));
-    r0.w = asuint((asfloat(r0.w)) * a17);
+    r0.w = asuint(float((asfloat(r0.w)) * a17));
     o0.xyz = asuint((asfloat(r0.www)) + (asfloat(r0.xyz)));
     o0.w = 0x3f800000u;
     return;

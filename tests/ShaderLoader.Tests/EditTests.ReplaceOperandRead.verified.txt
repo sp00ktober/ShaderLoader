@@ -37,7 +37,7 @@ void main(
     v1 = 0;
     v0.xyz = in_TEXCOORD0;
     v1.xyz = in_TEXCOORD1;
-    v1.y = v1.y * 3.0;
+    v1.y = float(v1.y * 3.0);
     o0 = 0;
     run();
     out_SV_Target0 = asfloat(o0.xyzw);

@@ -17,7 +17,7 @@ void run()
     float a10 = v0.x;
     float a11 = v0.y;
     o0.xyz = asuint(v1.xyz * _Tint.xyz);
-    o0.x = asuint((asfloat(o0.x)) + a10 * 0.001 + a11 * 0.002);
+    o0.x = asuint(float((asfloat(o0.x)) + a10 * 0.001 + a11 * 0.002));
     o0.w = 0x3f800000u;
     return;
 }

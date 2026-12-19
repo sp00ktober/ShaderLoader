@@ -21,7 +21,7 @@ void run()
     r0.x = asuint(min(abs(asfloat(r0.x)), 1.0));
     o0.x = asuint((asfloat(r0.x)) * v0.y);
     uint s11_1 = r0.x;
-    s11_1 = asuint(min(abs(((a10) * 5.0)), 1.0));
+    s11_1 = asuint(float(min(abs(((a10) * 5.0)), 1.0)));
     o0.y = asuint((asfloat(s11_1)) * 3.0);
     return;
 }

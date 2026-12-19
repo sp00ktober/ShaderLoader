@@ -341,10 +341,10 @@ internal sealed class EditPlan : IWriteHooks
 
     private static readonly Regex Slot = new Regex(@"\{(\d+)\}");
 
-    // The expression with {0} the game's text and {n} the n-th arg.
+    // The expression as a float, with {0} the game's text and {n} the n-th arg.
     private string Expand(Repl r, string game)
     {
-        return Slot.Replace(r.Expr, m =>
+        string text = Slot.Replace(r.Expr, m =>
         {
             int i = int.Parse(m.Groups[1].Value);
             if (i == 0)
@@ -357,6 +357,7 @@ internal sealed class EditPlan : IWriteHooks
             }
             return ArgText(r.Args[i - 1]);
         });
+        return $"float({text})";
     }
 
     private string ArgText(Node[] vec)

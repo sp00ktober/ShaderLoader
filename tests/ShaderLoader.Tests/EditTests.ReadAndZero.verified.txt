@@ -19,7 +19,7 @@ void run()
 {
     uint4 r0 = 0;
     r0.x = asuint(dot(-v1.xyz, _LightDir.xyz));
-    r0.x = asuint((asfloat(r0.x)) * ((3.0).x));
+    r0.x = asuint((asfloat(r0.x)) * (((float)(3.0)).x));
     r0.y = asuint(saturate(dot(v0.xyz, _LightDir.xyz)));
     r0.xyz = asuint((asfloat(r0.yyy)) * _LightColor.xyz + (asfloat(r0.xxx)));
     r0.w = asuint(dot(float3(0.0, 0.0, 0.0), _LightDir.xyz));

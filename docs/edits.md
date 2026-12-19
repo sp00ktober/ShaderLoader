@@ -62,7 +62,7 @@ Values are scalars in static single assignment form, taken from the instruction 
 ### Replacements
 | Call | Effect |
 |---|---|
-| `p.Read(input, expr)` | every read of the member gives `expr` (of the member's type) |
+| `p.Read(input, expr)` | every read of the member gives `expr`, cast to the member's type |
 | `p.Zero(names...)` | members read zero and textures sample zero; a name the program lacks is skipped |
 | `v.Replace(expr, args...)` | the value becomes `expr` for all its uses. `{0}` is the game's value, `{1}`... the args (other values) |
 | `v.Replace(uses, expr, args...)` | the same, for these uses only |

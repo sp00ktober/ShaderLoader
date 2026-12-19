@@ -314,7 +314,15 @@ public partial class DxbcToHlsl
         return slot;
     }
 
-    private string MemberText(Member m) => _hooks?.ReadMember(m.Name) is string text ? $"({text})" : m.Name;
+    // An edit's text is cast to the member's type: asuint of an integer literal is not the float's bits.
+    private string MemberText(Member m)
+    {
+        if (!(_hooks?.ReadMember(m.Name) is string text))
+        {
+            return m.Name;
+        }
+        return m.Matrix || m.RawRows || m.ArraySize > 0 ? $"({text})" : $"(({TypeOf(m.Type, m.Dim)})({text}))";
+    }
 
     // The row of a constant buffer operand and whether it is relative (a register plus the row).
     internal static int CBufferRow(SHDRInstructionOperand op, out bool relative)

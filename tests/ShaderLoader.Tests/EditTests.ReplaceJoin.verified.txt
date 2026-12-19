@@ -25,7 +25,7 @@ void run()
     {
         o0.xyzw = asuint(v0.yyyy * _Night.xyzw);
     }
-    o0.x = asuint((asfloat(o0.x)) + 1.0);
+    o0.x = asuint(float((asfloat(o0.x)) + 1.0));
     return;
 }
 

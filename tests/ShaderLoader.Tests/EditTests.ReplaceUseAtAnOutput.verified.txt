@@ -39,6 +39,6 @@ void main(
     v1.xyz = in_TEXCOORD1;
     o0 = 0;
     run();
-    o0.z = asuint((asfloat(o0.z)) * 2.0);
+    o0.z = asuint(float((asfloat(o0.z)) * 2.0));
     out_SV_Target0 = asfloat(o0.xyzw);
 }

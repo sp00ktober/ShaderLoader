@@ -304,6 +304,19 @@ public partial class EditTests
         p.Zero("_Other", "_NotThere");
     }));
 
+    // asuint(3) would be the bits of an integer, as a float nearly 0; asuint(-1) is NaN.
+    [TestMethod]
+    public void IntegerLiteralsAreFloats()
+    {
+        string hlsl = Edited("Light", Light(), p =>
+        {
+            p.Read("_Gain", "-1");
+            p.Values(ValueKind.Constant).Single(v => v.IsFloat).Replace("3");
+        });
+        StringAssert.Contains(hlsl, "((float)(-1))");
+        StringAssert.Contains(hlsl, "asuint(float(3))");
+    }
+
     [TestMethod]
     public Task ZeroATexture() => Snapshot(Edited("Texture", new ParamsBlob().Float("_Tint", 0, 1, 4).Float("_Bias", 16, 1, 4).Texture("_MainTex", 0, 0),
         p => p.Zero("_MainTex")));
