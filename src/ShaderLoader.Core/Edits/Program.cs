@@ -1,4 +1,5 @@
 using ShaderLoader.Decompile;
+using T = ShaderLoader.Decompile.DxbcToHlsl.T;
 
 namespace ShaderLoader.Edits;
 
@@ -90,6 +91,67 @@ public sealed class Program : ProgramInfo
         {
             throw Fail($"{what} takes one scalar, the value has {v.Count} (index it first)");
         }
+    }
+
+    // See Value.Again.
+    internal string Again(Node v, Node from, string expr)
+    {
+        var reaches = new Dictionary<Node, bool>();
+        bool Reaches(Node n)
+        {
+            if (!reaches.TryGetValue(n, out bool r))
+            {
+                r = n == from || n.Args.Any(Reaches);
+                reaches[n] = r;
+            }
+            return r;
+        }
+        if (!Reaches(v))
+        {
+            throw Fail($"Again: the value ({Name(v)}) does not depend on the value to replace ({Name(from)})");
+        }
+        string Text(Node n)
+        {
+            if (n == from)
+            {
+                return "(" + expr + ")";
+            }
+            if (!Reaches(n))
+            {
+                if (n.Kind == ValueKind.Constant)
+                {
+                    return ConstantText(n.Bits);
+                }
+                throw Fail($"Again: {Name(n)} is not a constant, only constants may meet the value to replace");
+            }
+            string[] a = n.Args.Select(Text).ToArray();
+            switch (n.Kind)
+            {
+                case ValueKind.Add when a.Length == 2: return $"({a[0]} + {a[1]})";
+                case ValueKind.Mul when a.Length == 2: return $"({a[0]} * {a[1]})";
+                case ValueKind.Div when a.Length == 2: return $"({a[0]} / {a[1]})";
+                case ValueKind.Neg: return $"(-{a[0]})";
+                case ValueKind.Abs: return $"abs({a[0]})";
+                case ValueKind.Saturate: return $"saturate({a[0]})";
+                case ValueKind.Op when n.Type == T.F && a.Length == 2 && (n.Op == "min" || n.Op == "max"): return $"{n.Op}({a[0]}, {a[1]})";
+                default: throw Fail($"Again: {Name(n)} is not float arithmetic of add, mul, div, neg, abs, saturate, min or max");
+            }
+        }
+        return Text(v);
+    }
+
+    private static string Name(Node n) => $"{n.Kind}{(n.Op.Length > 0 ? " " + n.Op : "")} #{n.Id}";
+
+    // The float with exactly these bits.
+    private static string ConstantText(uint bits)
+    {
+        float f = BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
+        if (float.IsNaN(f) || float.IsInfinity(f))
+        {
+            return $"asfloat(0x{bits:x8}u)";
+        }
+        string t = f.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        return t.IndexOfAny(new[] { '.', 'E' }) >= 0 ? t : t + ".0";
     }
 
     internal bool Live(Node n) => !Plan.IsZeroed(n);
