@@ -152,11 +152,7 @@ public static class Equivalence
                         break;
                     }
                     // Anything else is an atom of its own kind and what it is computed from.
-                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Operation)), Mix(Text(node.Name), (ulong)(node.Component + 1)));
-                    if (node.Kind == ValueKind.Constant)
-                    {
-                        h = Mix(h, node.Bits);
-                    }
+                    ulong h = Seed(node);
                     var parts = a.Select(Of).ToList();
                     if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Operation))
                     {
@@ -171,17 +167,20 @@ public static class Equivalence
         return hash;
     }
 
+    // What a node is by itself: its kind, operation, name, component and constant bits.
+    private static ulong Seed(Node node)
+    {
+        ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Operation)), Mix(Text(node.Name), (ulong)(node.Component + 1)));
+        return node.Kind == ValueKind.Constant ? Mix(h, node.Bits) : h;
+    }
+
     private static Dictionary<Node, ulong> Hashes(Graph graph)
     {
         var hash = new Dictionary<Node, ulong>();
         foreach (Node node in graph.Nodes)
         {
             var args = node.Args.Select(a => hash[a]).ToList();
-            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Operation)), Mix(Text(node.Name), (ulong)(node.Component + 1)));
-            if (node.Kind == ValueKind.Constant)
-            {
-                h = Mix(h, node.Bits);
-            }
+            ulong h = Seed(node);
             if (node.Kind == ValueKind.Dot)
             {
                 // The two sides are symmetric; each side keeps its order.
