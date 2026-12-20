@@ -21,6 +21,8 @@ new EditSet("my.mod", "Game/Shader A", "Game/Shader B")       // one set may ser
     .Variant(p => p.Is(Stage.Pixel, "FORWARDADD", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => { ... });
 ```
 - `Edit` runs on every program the filter accepts; a filter that accepts none throws.
+- The edits of one set run on several worker threads at once, each on its own program. They share no mutable state:
+  a variable they capture (a list, a dictionary, a counter) must be read only, or it is a race.
 - `Variant` clones each accepted program for its keywords plus the added ones, after the set's `Edit`s ran on it.
 - `Is(stage, lightMode, keywords...)`: the program has at least these keywords. A pass has a program per keyword set, so
   `"DIRECTIONAL"` also accepts those with more keywords, such as the instanced ones.
@@ -28,6 +30,15 @@ new EditSet("my.mod", "Game/Shader A", "Game/Shader B")       // one set may ser
   a cbuffer: those land in `$Globals`, which is the game's.
 - A `SHADOWS_SCREEN` variant of an extra-light pass needs the pixel stage only, unless it reads an interpolant that only
   Unity's own shadow vertex program writes. Details of Unity's side: `unity-shader-format.md`.
+
+### Cache key
+The result is cached under a key made of the set's data and, for every filter and edit, the module version id and method
+of the delegate plus what its closure captures: strings, enums, numbers, and arrays, lists and other enumerables of
+them (element by element), nested closures and delegates. Another captured type (a class instance, a struct, a
+dictionary) cannot be keyed: the set is then not cached, built at every start, and the loader logs it once, naming the
+captured variable. Static state an edit reads (a static field, a config entry) is not captured and not part of the key;
+a mod that changes the result by such a setting puts the setting into a captured value or into the set's own data
+(prelude, inputs, tags), or the cache serves the result of the old setting.
 
 ## The program as a graph
 Values are scalars in static single assignment form, taken from the instruction list:

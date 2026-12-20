@@ -37,6 +37,9 @@ private void Awake()
 - `BepInEx/cache/shaderloader/`, one file per built shader. A start with a full cache does not open the game's data files.
 - The key covers all that goes into the result: the game's data files (name, size, time), the set (its data, and the module
   version id of every assembly its delegates come from), the compiler's file, the loader's build id and the template.
+- The edits of a set cover what they capture, element by element, but not static state they read, and a captured value of
+  a type the key cannot cover (see `edits.md`, Cache key) makes the set uncacheable: it is built at every start, never
+  stored, and one log line says why. The edits of one set run on several worker threads at once.
 - A file whose key is no longer asked for is deleted. A damaged file is rebuilt, not trusted.
 - Failures are not cached.
 
