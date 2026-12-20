@@ -13,7 +13,11 @@ public class InputTests
     private static byte[] Build(string fixture, string compiler) =>
         Study.Build(Base, programs => programs.Where(p => p.Program.Stage == "ps").Select(p => new EditedProgram(p.Program, fixture)), compiler);
 
-    private static string[] Layout(byte[] bundle, string shader) => ShaderLoader.Tests.Layout.Of(Study.Read(bundle, shader), Study.Program(Study.Read(bundle, shader), "ps"));
+    private static string[] Layout(byte[] bundle, string shader) 
+    {
+        var field = Study.ShadersOf(bundle)[shader];
+        return ShaderLoader.Tests.Layout.Of(field, Study.Program(field, "ps"));
+    }
 
     [TestMethod]
     [DataRow("Vec", "ms")]
@@ -33,7 +37,7 @@ public class InputTests
     public void AddedInputMatchesUnity(string input, string compiler)
     {
         var built = Build("Inputs" + input, compiler);
-        CollectionAssert.AreEqual(Layout(System.IO.File.ReadAllBytes(Study.File("study.bundle")), "Inputs" + input), Layout(built, Base));
+        CollectionAssert.AreEqual(Layout(File.ReadAllBytes(Study.PathOf("study.bundle")), "Inputs" + input), Layout(built, Base));
     }
 }
 
@@ -48,8 +52,8 @@ public class InputKindTests
     [DataRow("wine")]
     public void AllKindsInOneProgramMatchUnity(string compiler)
     {
-        var built = Study.Read(Build("InputsKw", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw", compiler), "InputsKw");
-        var unity = Study.Unity("InputsKw");
+        var built = Study.ShadersOf(Build("InputsKw", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw", compiler))["InputsKw"];
+        var unity = Study.Unity["InputsKw"];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
     }
 
@@ -58,8 +62,8 @@ public class InputKindTests
     [DataRow("wine")]
     public void TexturesOfEveryKindAndBuffersMatchUnity(string compiler)
     {
-        var built = Study.Read(Build("InputsKw2", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw2", compiler), "InputsKw2");
-        var unity = Study.Unity("InputsKw2");
+        var built = Study.ShadersOf(Build("InputsKw2", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw2", compiler))["InputsKw2"];
+        var unity = Study.Unity["InputsKw2"];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
     }
 
@@ -68,8 +72,8 @@ public class InputKindTests
     [DataRow("wine")]
     public void UneditedInputsAddNothing(string compiler)
     {
-        var built = Study.Read(Build("InputsBase", p => p.Stage == "ps", "InputsBase", compiler), "InputsBase");
-        var unity = Study.Unity("InputsBase");
+        var built = Study.ShadersOf(Build("InputsBase", p => p.Stage == "ps", "InputsBase", compiler))["InputsBase"];
+        var unity = Study.Unity["InputsBase"];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps")), Layout.Of(built, Study.Program(built, "ps")));
         Assert.AreEqual(new ShaderBlob(unity).Count, new ShaderBlob(built).Count);
     }

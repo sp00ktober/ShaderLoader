@@ -101,7 +101,7 @@ public class RunTests
 
     private static IEnumerable<string> Keys(RunFixture f, EditSet set, FakeCompiler compiler = null, byte[] template = null)
     {
-        using var builder = new ShaderBuilder(f.Data, template ?? System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
+        using var builder = new ShaderBuilder(f.Data, template ?? Study.Template);
         using var run = new ShaderRun(new[] { set }, builder, compiler ?? new FakeCompiler(), f.Cache, 1);
         return run.Keys.Select(k => k.Key).ToList();
     }
@@ -122,7 +122,7 @@ public class RunTests
             ["tag"] = Keys(f, Set().Tag("Queue", "Overlay")).ToList(),
             ["variant"] = Keys(f, Set().Variant(p => true, new[] { "KW" }, p => { })).ToList(),
             ["compiler"] = Keys(f, Set(), new FakeCompiler { Identity = "fake-2" }).ToList(),
-            ["template"] = Keys(f, Set(), template: System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")).Concat(new byte[] { 0 }).ToArray()).ToList(),
+            ["template"] = Keys(f, Set(), template: Study.Template.Concat(new byte[] { 0 }).ToArray()).ToList(),
             ["closure value"] = Keys(f, Closure(1)).ToList(),
         };
         CollectionAssert.AreNotEqual(Keys(f, Closure(1)).ToList(), Keys(f, Closure(2)).ToList());
