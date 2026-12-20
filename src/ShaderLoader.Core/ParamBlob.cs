@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace ShaderLoader;
@@ -126,8 +122,13 @@ public sealed class ParamBlob
 
     private static Member ReadMember(BinaryReader r) => new Member
     {
-        Name = Text(r), Type = r.ReadInt32(), Rows = r.ReadInt32(), Columns = r.ReadInt32(), IsMatrix = r.ReadInt32(),
-        ArraySize = r.ReadInt32(), Index = r.ReadInt32(),
+        Name = Text(r),
+        Type = r.ReadInt32(),
+        Rows = r.ReadInt32(),
+        Columns = r.ReadInt32(),
+        IsMatrix = r.ReadInt32(),
+        ArraySize = r.ReadInt32(),
+        Index = r.ReadInt32(),
     };
 
     private static void WriteMember(BinaryWriter w, Member m)

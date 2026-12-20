@@ -1,4 +1,3 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader.Tests;

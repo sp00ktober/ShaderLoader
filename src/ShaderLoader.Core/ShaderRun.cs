@@ -139,7 +139,7 @@ public sealed class ShaderRun : IDisposable
     {
         try
         {
-            for (;;)
+            for (; ; )
             {
                 int at = System.Threading.Interlocked.Increment(ref _next);
                 if (at >= _items.Count || _cancel.IsCancellationRequested)

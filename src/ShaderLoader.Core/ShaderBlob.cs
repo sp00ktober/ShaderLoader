@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
@@ -142,8 +138,14 @@ public sealed class ShaderBlob
                                 int start = ProgramStart(entry, out var keywords);
                                 list.Add(byIndex[index] = program = new ShaderProgram
                                 {
-                                    Index = index, SubShader = s, Pass = p, PassName = pass["m_State"]["m_Name"].AsString,
-                                    LightMode = lightMode, Stage = stage, Keywords = keywords, Info = info,
+                                    Index = index,
+                                    SubShader = s,
+                                    Pass = p,
+                                    PassName = pass["m_State"]["m_Name"].AsString,
+                                    LightMode = lightMode,
+                                    Stage = stage,
+                                    Keywords = keywords,
+                                    Info = info,
                                     Dxbc = Bytecode.FromProgramData(entry, start + 4, BitConverter.ToInt32(entry, start)),
                                     ParamBlob = paramBlob,
                                 });
@@ -197,7 +199,12 @@ public sealed class ShaderBlob
                 {
                     uses.Add(new ProgramUse
                     {
-                        SubShader = source.SubShader, Pass = source.Pass, Stage = source.Stage, Tier = t, Position = i, Info = source.Info,
+                        SubShader = source.SubShader,
+                        Pass = source.Pass,
+                        Stage = source.Stage,
+                        Tier = t,
+                        Position = i,
+                        Info = source.Info,
                         ParamBlob = t < paramTiers.Children.Count && i < paramTiers[t]["Array"].Children.Count ? (int)paramTiers[t]["Array"][i].AsUInt : -1,
                     });
                 }

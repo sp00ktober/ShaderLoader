@@ -3,7 +3,5 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 "$root/decompiler/fetch.sh"
-for project in "$root"/src/*/*.csproj "$root"/sample/*/*.csproj "$root"/tools/*/*.csproj; do
-  dotnet build "$project" -c Release -nologo -v q
-done
-dotnet test "$root/tests/ShaderLoader.Tests" -c Release -nologo
+dotnet build "$root/ShaderLoader.slnx" -c Release -nologo -v q
+dotnet test "$root/tests/ShaderLoader.Tests" -c Release -nologo --no-build

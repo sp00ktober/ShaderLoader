@@ -185,7 +185,11 @@ public sealed class Program : ProgramInfo
             {
                 n = new Node
                 {
-                    Id = G.Nodes.Count + G.Unread.Count, Kind = ValueKind.Interpolant, Name = element.Semantic, Comp = comp, Inst = -1,
+                    Id = G.Nodes.Count + G.Unread.Count,
+                    Kind = ValueKind.Interpolant,
+                    Name = element.Semantic,
+                    Comp = comp,
+                    Inst = -1,
                     Type = element.SysValue == 9 || element.Format == 1 ? DxbcToHlsl.T.U : element.Format == 2 ? DxbcToHlsl.T.I : DxbcToHlsl.T.F,
                 };
                 n.Homes.Add(new Home { Inst = -1, Kind = 'v', Reg = element.Register, Comp = comp });

@@ -2,8 +2,6 @@ using System.Globalization;
 using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
-using USCSandbox.Processor;
-using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
 
 namespace ShaderLoader.Decompile;
 

@@ -1,8 +1,4 @@
-using System;
-using System.Linq;
 using System.Text;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using ShaderLoader;
 
 namespace ShaderLoader.Tests;
 

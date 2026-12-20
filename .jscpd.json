@@ -1,0 +1,7 @@
+{
+  "format": ["csharp"],
+  "gitignore": true,
+  "minTokens": 60,
+  "reporters": ["consoleFull"],
+  "threshold": 0
+}

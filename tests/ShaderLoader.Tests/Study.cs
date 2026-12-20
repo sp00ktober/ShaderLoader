@@ -1,6 +1,5 @@
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader.Tests;

@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
-using USCSandbox.Processor;
 using ShaderLoader.Decompile;
 using ShaderLoader.Edits;
+using USCSandbox.Processor;
 
 namespace ShaderLoader;
 

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using ShaderLoader.Decompile;
 using USCSandbox.Processor;
 
@@ -104,7 +101,11 @@ public static class Inputs
                 var sampler = rdef.Resources.FirstOrDefault(s => s.Type == Rdef.InputSampler && s.Name == "sampler" + r.Name);
                 own.Bindings.Add(new ParamBlob.Binding
                 {
-                    Name = r.Name, Kind = ParamBlob.Texture, A = r.BindPoint, B = sampler?.BindPoint ?? -1, C = (uint)(dim << 1 | (multisampled ? 1 : 0)),
+                    Name = r.Name,
+                    Kind = ParamBlob.Texture,
+                    A = r.BindPoint,
+                    B = sampler?.BindPoint ?? -1,
+                    C = (uint)(dim << 1 | (multisampled ? 1 : 0)),
                 });
                 return true;
             }

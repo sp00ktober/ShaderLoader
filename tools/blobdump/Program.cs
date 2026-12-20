@@ -1,4 +1,3 @@
-using System.Text;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
 using ShaderLoader;

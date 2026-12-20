@@ -1,6 +1,3 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using VerifyMSTest;
-using static VerifyMSTest.Verifier;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using ShaderLoader.Decompile;
 using ShaderLoader.Edits;
@@ -31,7 +28,12 @@ public partial class EditTests
         byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".dxbc"));
         var program = new ShaderProgram
         {
-            Index = 3, Pass = 1, PassName = "FORWARD", LightMode = "ForwardBase", Stage = "ps", Dxbc = dxbc,
+            Index = 3,
+            Pass = 1,
+            PassName = "FORWARD",
+            LightMode = "ForwardBase",
+            Stage = "ps",
+            Dxbc = dxbc,
             Keywords = keywords ?? new[] { "DIRECTIONAL" },
         };
         return new SourceProgram(program, new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(dxbc)), blob.Build()), "Test/Shader");

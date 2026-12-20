@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Text;
 
 namespace ShaderLoader;
@@ -81,8 +79,14 @@ public sealed class Rdef
                 int va = first + variableSize * v, type = U32(va + 16);
                 b.Variables.Add(new Variable
                 {
-                    Name = Text(U32(va)), Offset = U32(va + 4), Size = U32(va + 8),
-                    Class = U16(type), Type = U16(type + 2), Rows = U16(type + 4), Columns = U16(type + 6), Elements = U16(type + 8),
+                    Name = Text(U32(va)),
+                    Offset = U32(va + 4),
+                    Size = U32(va + 8),
+                    Class = U16(type),
+                    Type = U16(type + 2),
+                    Rows = U16(type + 4),
+                    Columns = U16(type + 6),
+                    Elements = U16(type + 8),
                 });
             }
             rdef.Buffers.Add(b);

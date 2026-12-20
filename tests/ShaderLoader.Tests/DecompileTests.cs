@@ -1,6 +1,3 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using VerifyMSTest;
-using static VerifyMSTest.Verifier;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using ShaderLoader.Decompile;
 

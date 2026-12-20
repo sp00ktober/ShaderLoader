@@ -214,7 +214,10 @@ internal static class Evaluator
                 uint mask = ((1u << w) - 1u) << o;
                 return Val.Bits(((u2 << o) & mask) | (u3 & ~mask));
             }
-            case "resinfo": case "ld_structured": case "ld_raw": case "icb":
+            case "resinfo":
+            case "ld_structured":
+            case "ld_raw":
+            case "icb":
                 return Val.Float(Smooth(n.Name + n.Op, 0, n.Op, a.Select(x => (double)(int)x.AsBits)));
             case "xload": return a[1 + (int)Math.Min(u0, (uint)(a.Length - 2))];
             case "xstore": return u2 == n.Comp ? a[1] : a[0];
