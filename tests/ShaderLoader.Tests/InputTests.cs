@@ -13,7 +13,11 @@ public class InputTests
     private static byte[] Build(string fixture, string compiler) =>
         Study.Build(Base, programs => programs.Where(p => p.Program.Stage == "ps").Select(p => new EditedProgram(p.Program, fixture)), compiler);
 
-    private static string[] Layout(byte[] bundle, string shader) => ShaderLoader.Tests.Layout.Of(Study.Read(bundle, shader), Study.Program(Study.Read(bundle, shader), "ps"));
+    private static string[] Layout(byte[] bundle, string shader)
+    {
+        var field = Study.ShadersOf(bundle)[shader];
+        return ShaderLoader.Tests.Layout.Of(field, Study.Program(field, "ps"));
+    }
 
     [TestMethod]
     [DataRow("Vec", "ms")]
@@ -33,7 +37,7 @@ public class InputTests
     public void AddedInputMatchesUnity(string input, string compiler)
     {
         var built = Build("Inputs" + input, compiler);
-        CollectionAssert.AreEqual(Layout(System.IO.File.ReadAllBytes(Study.File("study.bundle")), "Inputs" + input), Layout(built, Base));
+        CollectionAssert.AreEqual(Layout(File.ReadAllBytes(Study.PathOf("study.bundle")), "Inputs" + input), Layout(built, Base));
     }
 }
 
@@ -43,23 +47,16 @@ public class InputKindTests
     private static byte[] Build(string shader, Func<ShaderProgram, bool> pick, string fixture, string compiler) =>
         Study.Build(shader, programs => programs.Where(p => pick(p.Program)).Select(p => new EditedProgram(p.Program, fixture)), compiler);
 
+    // InputsKw has every kind of input in one program, InputsKw2 textures of every kind and buffers.
     [TestMethod]
-    [DataRow("ms")]
-    [DataRow("wine")]
-    public void AllKindsInOneProgramMatchUnity(string compiler)
+    [DataRow("InputsKw", "ms")]
+    [DataRow("InputsKw", "wine")]
+    [DataRow("InputsKw2", "ms")]
+    [DataRow("InputsKw2", "wine")]
+    public void InputsOfEveryKindMatchUnity(string shader, string compiler)
     {
-        var built = Study.Read(Build("InputsKw", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw", compiler), "InputsKw");
-        var unity = Study.Unity("InputsKw");
-        CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
-    }
-
-    [TestMethod]
-    [DataRow("ms")]
-    [DataRow("wine")]
-    public void TexturesOfEveryKindAndBuffersMatchUnity(string compiler)
-    {
-        var built = Study.Read(Build("InputsKw2", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw2", compiler), "InputsKw2");
-        var unity = Study.Unity("InputsKw2");
+        var built = Study.ShadersOf(Build(shader, p => p.Stage == "ps" && p.Keywords.Length == 0, shader, compiler))[shader];
+        var unity = Study.Unity[shader];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
     }
 
@@ -68,8 +65,8 @@ public class InputKindTests
     [DataRow("wine")]
     public void UneditedInputsAddNothing(string compiler)
     {
-        var built = Study.Read(Build("InputsBase", p => p.Stage == "ps", "InputsBase", compiler), "InputsBase");
-        var unity = Study.Unity("InputsBase");
+        var built = Study.ShadersOf(Build("InputsBase", p => p.Stage == "ps", "InputsBase", compiler))["InputsBase"];
+        var unity = Study.Unity["InputsBase"];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps")), Layout.Of(built, Study.Program(built, "ps")));
         Assert.AreEqual(new ShaderBlob(unity).Count, new ShaderBlob(built).Count);
     }
@@ -110,17 +107,17 @@ public class InputRuleTests
     [TestMethod]
     public void UnlistedResourcesAreTheGames()
     {
-        var rdef = new Rdef();
-        var raw = new Rdef.ConstantBuffer { Name = "CB3", BindPoint = 3, Size = 64 };
-        raw.Variables.Add(new Rdef.Variable { Name = "cb3", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Elements = 4, Offset = 0 });
+        var rdef = new ResourceDefinitions();
+        var raw = new ResourceDefinitions.ConstantBuffer { Name = "CB3", BindPoint = 3, Size = 64 };
+        raw.Variables.Add(new ResourceDefinitions.Variable { Name = "cb3", Class = VariableClass.Vector, Type = VariableType.Float, Rows = 1, Columns = 4, Elements = 4, Offset = 0 });
         rdef.Buffers.Add(raw);
-        rdef.Resources.Add(new Rdef.Resource { Name = "t5", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 5 });
-        rdef.Resources.Add(new Rdef.Resource { Name = "t6", Type = Rdef.InputStructured, Dimension = Rdef.DimBuffer, BindPoint = 6 });
-        rdef.Resources.Add(new Rdef.Resource { Name = "s2", Type = Rdef.InputSampler, BindPoint = 2 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "t5", Type = InputType.Texture, Dimension = ViewDimension.Texture2D, BindPoint = 5 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "t6", Type = InputType.Structured, Dimension = ViewDimension.Buffer, BindPoint = 6 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "s2", Type = InputType.Sampler, BindPoint = 2 });
         var own = new ParamBlob { Version = 0x0C0A75BA };
-        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
-        var known = new ParamsBlob().Build();
-        Assert.IsFalse(Inputs.Add(own, known, rdef));
+        own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
+        var known = new TestParameters().Build();
+        Assert.IsFalse(InputBinder.AddMissing(own, known, rdef));
         Assert.AreEqual(1, own.Buffers.Count);
         Assert.AreEqual(0, own.Bindings.Count);
     }
@@ -129,15 +126,15 @@ public class InputRuleTests
     public void MemberOfAnotherOffsetOrRegisterThrows()
     {
         var own = new ParamBlob { Version = 0x0C0A75BA };
-        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
-        var known = new ParamsBlob().Float("_Tint", 32, 1, 4).Texture("_MainTex", 0, 0).Build();
-        var moved = new Rdef();
-        var cb = new Rdef.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
-        cb.Variables.Add(new Rdef.Variable { Name = "_Tint", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Offset = 48 });
+        own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
+        var known = new TestParameters().Float("_Tint", 32, 4).Texture("_MainTex", 0, 0).Build();
+        var moved = new ResourceDefinitions();
+        var cb = new ResourceDefinitions.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
+        cb.Variables.Add(new ResourceDefinitions.Variable { Name = "_Tint", Class = VariableClass.Vector, Type = VariableType.Float, Rows = 1, Columns = 4, Offset = 48 });
         moved.Buffers.Add(cb);
-        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, moved));
-        var texture = new Rdef();
-        texture.Resources.Add(new Rdef.Resource { Name = "_MainTex", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 3 });
-        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, texture));
+        Assert.ThrowsExactly<InvalidOperationException>(() => InputBinder.AddMissing(own, known, moved));
+        var texture = new ResourceDefinitions();
+        texture.Resources.Add(new ResourceDefinitions.Resource { Name = "_MainTex", Type = InputType.Texture, Dimension = ViewDimension.Texture2D, BindPoint = 3 });
+        Assert.ThrowsExactly<InvalidOperationException>(() => InputBinder.AddMissing(own, known, texture));
     }
 }

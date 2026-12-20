@@ -12,7 +12,7 @@ public class RunTests
 
     private static byte[][] Bytes(Dictionary<string, ShaderResult> results) => Names.Select(n => results[Study.Name(n)].Bundle).ToArray();
 
-    private static string[] CacheFiles(RunFixture f) => Directory.Exists(f.Cache) ? Directory.GetFiles(f.Cache) : new string[0];
+    private static string[] CacheFiles(RunFixture f) => Directory.Exists(f.Cache) ? Directory.GetFiles(f.Cache) : Array.Empty<string>();
 
     // ---- Threads
 
@@ -37,6 +37,8 @@ public class RunTests
         var results = f.Run(new[] { Set() }, compiler, threads: 4);
         Assert.AreEqual(Names.Length, results.Count);
         Assert.IsTrue(results.Values.All(r => r.SetId == "set" && !r.Cached));
+        int pixelEntries = Names.Sum(name => new ShaderBlob(Study.Unity[name]).PassPrograms().Where(p => p.Stage == "ps").Select(p => p.Index).Distinct().Count());
+        Assert.AreEqual(pixelEntries, compiler.Calls, "one compile per pixel program");
     }
 
     // ---- A failing shader
@@ -101,7 +103,7 @@ public class RunTests
 
     private static IEnumerable<string> Keys(RunFixture f, EditSet set, FakeCompiler compiler = null, byte[] template = null)
     {
-        using var builder = new ShaderBuilder(f.Data, template ?? System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
+        using var builder = new ShaderBuilder(f.Data, template ?? Study.Template);
         using var run = new ShaderRun(new[] { set }, builder, compiler ?? new FakeCompiler(), f.Cache, 1);
         return run.Keys.Select(k => k.Key).ToList();
     }
@@ -122,16 +124,11 @@ public class RunTests
             ["tag"] = Keys(f, Set().Tag("Queue", "Overlay")).ToList(),
             ["variant"] = Keys(f, Set().Variant(p => true, new[] { "KW" }, p => { })).ToList(),
             ["compiler"] = Keys(f, Set(), new FakeCompiler { Identity = "fake-2" }).ToList(),
-            ["template"] = Keys(f, Set(), template: System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")).Concat(new byte[] { 0 }).ToArray()).ToList(),
-            ["closure value"] = Keys(f, Closure(1)).ToList(),
+            ["template"] = Keys(f, Set(), template: Study.Template.Concat(new byte[] { 0 }).ToArray()).ToList(),
         };
         CollectionAssert.AreNotEqual(Keys(f, Closure(1)).ToList(), Keys(f, Closure(2)).ToList());
         foreach (var (part, keys) in others)
-        {
-            if (part == "closure value")
-                continue;
             Assert.IsFalse(keys.Intersect(baseKeys).Any(), part);
-        }
         File.SetLastWriteTimeUtc(f.DataFile, File.GetLastWriteTimeUtc(f.DataFile).AddMinutes(1));
         Assert.IsFalse(Keys(f, Set()).Intersect(baseKeys).Any(), "data file time");
         File.AppendAllText(f.DataFile, "x");
@@ -183,7 +180,7 @@ public class RunTests
         {
             case "truncated": File.WriteAllBytes(path, file.Take(file.Length - 10).ToArray()); break;
             case "flipped": file[file.Length - 5] ^= 1; File.WriteAllBytes(path, file); break;
-            case "empty": File.WriteAllBytes(path, new byte[0]); break;
+            case "empty": File.WriteAllBytes(path, Array.Empty<byte>()); break;
             case "garbage": File.WriteAllBytes(path, Enumerable.Repeat((byte)7, file.Length).ToArray()); break;
             default: File.WriteAllBytes(path, file.Concat(new byte[] { 1 }).ToArray()); break;
         }
@@ -214,7 +211,7 @@ public class RunTests
         var broken = new EditSet("broken", Study.Name("InputsVec")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_NoSuchInput", "float4(0, 0, 0, 0)"));
         using var builder = RunFixture.Builder(f.Data);
         using var run = new ShaderRun(new[] { RunFixture.Tint("good", "InputsBase"), broken }, builder, new FakeCompiler(), f.Cache, 2, dump);
-        run.Results().ToList();
+        _ = run.Results().ToList();
         Assert.IsTrue(Directory.GetFiles(Path.Combine(dump, "ShaderLoader_Study_InputsBase"), "*.edited.hlsl").Length > 0);
         var vec = Path.Combine(dump, "ShaderLoader_Study_InputsVec");
         Assert.IsTrue(Directory.GetFiles(vec, "*.hlsl").Length > 0, "the decompile is there");

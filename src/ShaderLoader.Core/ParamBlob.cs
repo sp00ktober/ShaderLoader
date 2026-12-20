@@ -1,161 +1,162 @@
-using System.Text;
-
 namespace ShaderLoader;
+
+public enum BindingKind { Texture, ConstantBuffer, Buffer, Uav, Sampler }
 
 // A parameter blob entry of Unity 2022.3's shader blob, read and written back byte for byte: the constant buffers a
 // program uses with the members that are not in its pass's common parameters, and the bindings (textures, constant
 // buffers, buffers, UAVs, samplers) by register. Docs: docs/unity-shader-format.md.
 public sealed class ParamBlob
 {
-    public const int Texture = 0, ConstantBuffer = 1, Buffer = 2, Uav = 3, Sampler = 4;
-
     public sealed class Member
     {
         public string Name;
-        public int Type, Rows, Columns, IsMatrix, ArraySize, Index; // Type: 0 float, 1 int or uint; Index: byte offset
+        public int Type, Rows, Columns, IsMatrix, ArraySize, Offset; // Type: 0 float, 1 int or uint; Offset: in bytes
     }
 
-    public sealed class Struct
+    public sealed class StructRecord
     {
         public string Name;
         public int Index, ArraySize, Size;
         public List<Member> Members = new List<Member>();
     }
 
-    public sealed class Buf
+    public sealed class BufferRecord
     {
         public string Name;
         public int Size;
         public List<Member> Members = new List<Member>();
-        public List<Struct> Structs = new List<Struct>();
+        public List<StructRecord> Structs = new List<StructRecord>();
     }
 
-    // A, B, C by kind: texture: slot, sampler slot (-1 none), (dimension << 1 | multisampled); constant buffer and buffer:
-    // slot, array size; UAV: slot, original slot; sampler: slot, state.
+    // Detail: texture: sampler slot or -1; buffers: array size; UAV: original slot; sampler: state.
+    // Dimension: textures only, dimension << 1 | multisampled.
     public sealed class Binding
     {
         public string Name;
-        public int Kind, A, B;
-        public uint C;
+        public BindingKind Kind;
+        public int Slot, Detail;
+        public uint Dimension;
     }
 
     public int Version;
-    public List<Buf> Buffers = new List<Buf>(); // the first is the base buffer, empty in practice
+    public List<BufferRecord> Buffers = new List<BufferRecord>(); // the first is the base buffer, empty in practice
     public List<Binding> Bindings = new List<Binding>();
 
     public static ParamBlob Read(byte[] data)
     {
-        var r = new BinaryReader(new MemoryStream(data));
-        var blob = new ParamBlob { Version = r.ReadInt32() };
-        int buffers = r.ReadInt32();
-        for (int i = 0; i < buffers; i++)
-        {
-            var b = new Buf { Name = Text(r), Size = r.ReadInt32() };
-            int members = r.ReadInt32();
-            for (int m = 0; m < members; m++)
-                b.Members.Add(ReadMember(r));
-            int structs = r.ReadInt32();
-            for (int s = 0; s < structs; s++)
-            {
-                var st = new Struct { Name = Text(r), Index = r.ReadInt32(), ArraySize = r.ReadInt32(), Size = r.ReadInt32() };
-                int n = r.ReadInt32();
-                for (int m = 0; m < n; m++)
-                    st.Members.Add(ReadMember(r));
-                b.Structs.Add(st);
-            }
-            blob.Buffers.Add(b);
-        }
-        int bindings = r.ReadInt32();
-        for (int i = 0; i < bindings; i++)
-        {
-            var b = new Binding { Name = Text(r), Kind = r.ReadInt32() };
-            b.A = r.ReadInt32();
-            b.B = r.ReadInt32();
-            if (b.Kind == Texture)
-                b.C = r.ReadUInt32();
-            else if (b.Kind > Sampler)
-                throw new NotSupportedException($"parameter binding kind {b.Kind}");
-            blob.Bindings.Add(b);
-        }
-        if (r.BaseStream.Position != data.Length)
-            throw new InvalidDataException($"{data.Length - r.BaseStream.Position} bytes after the parameter blob");
+        var reader = new BinaryReader(new MemoryStream(data));
+        var blob = new ParamBlob { Version = reader.ReadInt32() };
+        int bufferCount = reader.ReadInt32();
+        for (int i = 0; i < bufferCount; i++)
+            blob.Buffers.Add(ReadBuffer(reader));
+        int bindingCount = reader.ReadInt32();
+        for (int i = 0; i < bindingCount; i++)
+            blob.Bindings.Add(ReadBinding(reader));
+        if (reader.BaseStream.Position != data.Length)
+            throw new InvalidDataException($"{data.Length - reader.BaseStream.Position} bytes after the parameter blob");
         return blob;
     }
 
     public byte[] Write()
     {
-        var s = new MemoryStream();
-        var w = new BinaryWriter(s);
-        w.Write(Version);
-        w.Write(Buffers.Count);
-        foreach (var b in Buffers)
-        {
-            Text(w, b.Name);
-            w.Write(b.Size);
-            w.Write(b.Members.Count);
-            foreach (var m in b.Members)
-                WriteMember(w, m);
-            w.Write(b.Structs.Count);
-            foreach (var st in b.Structs)
-            {
-                Text(w, st.Name);
-                w.Write(st.Index);
-                w.Write(st.ArraySize);
-                w.Write(st.Size);
-                w.Write(st.Members.Count);
-                foreach (var m in st.Members)
-                    WriteMember(w, m);
-            }
-        }
-        w.Write(Bindings.Count);
-        foreach (var b in Bindings)
-        {
-            Text(w, b.Name);
-            w.Write(b.Kind);
-            w.Write(b.A);
-            w.Write(b.B);
-            if (b.Kind == Texture)
-                w.Write(b.C);
-        }
-        return s.ToArray();
-    }
-
-    private static Member ReadMember(BinaryReader r) => new Member
-    {
-        Name = Text(r),
-        Type = r.ReadInt32(),
-        Rows = r.ReadInt32(),
-        Columns = r.ReadInt32(),
-        IsMatrix = r.ReadInt32(),
-        ArraySize = r.ReadInt32(),
-        Index = r.ReadInt32(),
-    };
-
-    private static void WriteMember(BinaryWriter w, Member m)
-    {
-        Text(w, m.Name);
-        w.Write(m.Type);
-        w.Write(m.Rows);
-        w.Write(m.Columns);
-        w.Write(m.IsMatrix);
-        w.Write(m.ArraySize);
-        w.Write(m.Index);
-    }
-
-    private static string Text(BinaryReader r)
-    {
-        var s = Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
-        r.BaseStream.Position = (r.BaseStream.Position + 3) & ~3;
-        return s;
-    }
-
-    private static void Text(BinaryWriter w, string s)
-    {
-        var bytes = Encoding.UTF8.GetBytes(s);
-        w.Write(bytes.Length);
-        w.Write(bytes);
-        w.Write(new byte[(4 - bytes.Length % 4) % 4]);
+        var stream = new MemoryStream();
+        var writer = new BinaryWriter(stream);
+        writer.Write(Version);
+        writer.Write(Buffers.Count);
+        foreach (var buffer in Buffers)
+            WriteBuffer(writer, buffer);
+        writer.Write(Bindings.Count);
+        foreach (var binding in Bindings)
+            WriteBinding(writer, binding);
+        return stream.ToArray();
     }
 
     public ParamBlob Clone() => Read(Write());
+
+    private static BufferRecord ReadBuffer(BinaryReader reader)
+    {
+        var buffer = new BufferRecord { Name = reader.ReadAlignedString(), Size = reader.ReadInt32() };
+        buffer.Members.AddRange(ReadMembers(reader));
+        int structCount = reader.ReadInt32();
+        for (int i = 0; i < structCount; i++)
+        {
+            var record = new StructRecord { Name = reader.ReadAlignedString(), Index = reader.ReadInt32(), ArraySize = reader.ReadInt32(), Size = reader.ReadInt32() };
+            record.Members.AddRange(ReadMembers(reader));
+            buffer.Structs.Add(record);
+        }
+        return buffer;
+    }
+
+    private static void WriteBuffer(BinaryWriter writer, BufferRecord buffer)
+    {
+        writer.WriteAlignedString(buffer.Name);
+        writer.Write(buffer.Size);
+        WriteMembers(writer, buffer.Members);
+        writer.Write(buffer.Structs.Count);
+        foreach (var record in buffer.Structs)
+        {
+            writer.WriteAlignedString(record.Name);
+            writer.Write(record.Index);
+            writer.Write(record.ArraySize);
+            writer.Write(record.Size);
+            WriteMembers(writer, record.Members);
+        }
+    }
+
+    private static Binding ReadBinding(BinaryReader reader)
+    {
+        var binding = new Binding { Name = reader.ReadAlignedString(), Kind = (BindingKind)reader.ReadInt32() };
+        binding.Slot = reader.ReadInt32();
+        binding.Detail = reader.ReadInt32();
+        if (binding.Kind == BindingKind.Texture)
+            binding.Dimension = reader.ReadUInt32();
+        else if (binding.Kind > BindingKind.Sampler)
+            throw new NotSupportedException($"parameter binding kind {(int)binding.Kind}");
+        return binding;
+    }
+
+    private static void WriteBinding(BinaryWriter writer, Binding binding)
+    {
+        writer.WriteAlignedString(binding.Name);
+        writer.Write((int)binding.Kind);
+        writer.Write(binding.Slot);
+        writer.Write(binding.Detail);
+        if (binding.Kind == BindingKind.Texture)
+            writer.Write(binding.Dimension);
+    }
+
+    private static List<Member> ReadMembers(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
+        var members = new List<Member>(count);
+        for (int i = 0; i < count; i++)
+        {
+            members.Add(new Member
+            {
+                Name = reader.ReadAlignedString(),
+                Type = reader.ReadInt32(),
+                Rows = reader.ReadInt32(),
+                Columns = reader.ReadInt32(),
+                IsMatrix = reader.ReadInt32(),
+                ArraySize = reader.ReadInt32(),
+                Offset = reader.ReadInt32(),
+            });
+        }
+        return members;
+    }
+
+    private static void WriteMembers(BinaryWriter writer, List<Member> members)
+    {
+        writer.Write(members.Count);
+        foreach (var member in members)
+        {
+            writer.WriteAlignedString(member.Name);
+            writer.Write(member.Type);
+            writer.Write(member.Rows);
+            writer.Write(member.Columns);
+            writer.Write(member.IsMatrix);
+            writer.Write(member.ArraySize);
+            writer.Write(member.Offset);
+        }
+    }
 }

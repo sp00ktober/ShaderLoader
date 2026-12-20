@@ -1,6 +1,6 @@
 # The loader
 
-What the plugin does with the edit sets mods give it. The orchestrator owns this file; `edits.md` describes the sets.
+What the plugin does with the edit sets mods give it. `edits.md` describes the sets.
 
 ## For a mod
 ```csharp
@@ -54,4 +54,3 @@ in the game.
 
 ## Boundaries
 - All but Unity's and the game's calls lives in `ShaderLoader.Core` and is tested outside the game.
-- The loader knows nothing of MultiSun.

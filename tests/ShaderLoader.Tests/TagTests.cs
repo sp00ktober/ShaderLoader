@@ -1,4 +1,3 @@
-using AssetsTools.NET.Extra;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader.Tests;
@@ -13,21 +12,8 @@ public class TagTests
         builder.Build(Study.Name(shader), p => throw new InvalidOperationException("nothing is compiled"), set);
 
     private static string[] Tags(byte[] bundle, string shader) =>
-        Study.Read(bundle, shader)["m_ParsedForm"]["m_SubShaders.Array"].Children
+        Study.ShadersOf(bundle)[shader]["m_ParsedForm"]["m_SubShaders.Array"].Children
             .Select(s => string.Join(",", s["m_Tags"]["tags.Array"].Children.Select(t => t["first"].AsString + "=" + t["second"].AsString))).ToArray();
-
-    // A builder over the shader of a bundle that ShaderBuilder wrote.
-    private static ShaderBuilder Over(byte[] bundle, out string dir)
-    {
-        dir = Directory.CreateTempSubdirectory("tag").FullName;
-        var manager = new AssetsManager();
-        var b = manager.LoadBundleFile(new MemoryStream(bundle), "bundle", true);
-        var info = b.file.BlockAndDirInfo.DirectoryInfos[0];
-        b.file.DataReader.Position = info.Offset;
-        File.WriteAllBytes(Path.Combine(dir, "built.assets"), b.file.DataReader.ReadBytes((int)info.DecompressedSize));
-        manager.UnloadAll(true);
-        return new ShaderBuilder(dir, File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
-    }
 
     [TestMethod]
     public void QueueIsStoredUpperCase()
@@ -50,17 +36,11 @@ public class TagTests
     {
         using var first = Study.Builder();
         var built = Build(first, Shader, new EditSet("t", Study.Name(Shader)).Tag("Queue", "Geometry").Tag("RenderType", "Opaque"));
-        using var second = Over(built, out string dir);
-        try
-        {
-            var again = Build(second, Shader, new EditSet("t", Study.Name(Shader)).Tag("queue", "Transparent").Tag("renderType", "Fade"));
-            CollectionAssert.AreEqual(new[] { "QUEUE=Transparent,RenderType=Fade" }, Tags(again, Shader));
-        }
-        finally
-        {
-            second.Dispose();
-            Directory.Delete(dir, true);
-        }
+        using var folder = new TempFolder("tag");
+        Study.ExtractAssets(built, folder.File("built.assets"));
+        using var second = new ShaderBuilder(folder.Path, Study.Template);
+        var again = Build(second, Shader, new EditSet("t", Study.Name(Shader)).Tag("queue", "Transparent").Tag("renderType", "Fade"));
+        CollectionAssert.AreEqual(new[] { "QUEUE=Transparent,RenderType=Fade" }, Tags(again, Shader));
     }
 
     [TestMethod]

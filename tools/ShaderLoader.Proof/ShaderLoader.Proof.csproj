@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Checks ShaderBlob offline: replaces a game shader's programs with compiled ones and reads them back. -->
+  <!-- The proof that edits which change nothing change nothing: see README.md. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

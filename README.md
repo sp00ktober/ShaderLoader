@@ -1,16 +1,18 @@
 # ShaderLoader
 
-A BepInEx library for Dyson Sphere Program mods that change the game's shaders without shipping shader code. A mod ships
-edits; the player's machine reads the shader from its own game files, decompiles it, applies the edits, compiles it with
-the system's HLSL compiler and loads the result.
+A BepInEx library for Dyson Sphere Program mods that change the game's shaders without shipping shader code.
 
-## For players
-Install it like any BepInEx plugin (folder `BepInEx/plugins/ShaderLoader`), next to the mods that ask for it.
+A mod ships edits. Your machine reads the shader from your own game files, decompiles it, applies the edits, compiles the
+result with the system's HLSL compiler and loads it. No game code is in the mods or in this library.
+
+## Install
+Install it with a mod manager as a dependency of the mods that need it, or put the folder `ShaderLoader` into
+`BepInEx/plugins`. Players do nothing else.
 - The first start builds every shader the mods change, on several threads, while the loading screen shows the progress
-  (`ShaderLoader 12/100`). Later starts take the results from `BepInEx/cache/shaderloader/`; the cache is rebuilt when the
-  game, a mod, the compiler or ShaderLoader changes, and safe to delete.
-- A shader that cannot be changed stays the game's own. `BepInEx/LogOutput.log` has one line for each, with the reason, and
-  one summary line (how many were cached, built or failed, and which compiler file).
+  (`ShaderLoader 12/100`). Later starts take the results from `BepInEx/cache/shaderloader/`. The cache is rebuilt when the
+  game, a mod, the compiler or ShaderLoader changes, and is safe to delete.
+- A shader that cannot be changed stays the game's own. `BepInEx/LogOutput.log` has one line for each, with the reason, and one
+  summary line: how many shaders were cached, built or failed, and which compiler file was used.
 - Config `BepInEx/config/shaderloader.cfg`: `Compiler` (a d3dcompiler DLL instead of the system's `d3dcompiler_47.dll`) and
   `Threads` (0 picks from the processor count).
 
@@ -28,19 +30,36 @@ public sealed class MyMod : BaseUnityPlugin
 }
 ```
 - `Shaders.Add(set)` in `Awake`; it throws after the build started and for a shader another set names. `Shaders.Ready` is
-  raised once on the main thread before the game loads its first material. The loader never touches a material: swapping
-  is yours. A built shader has the game shader's name, properties, passes and fallback.
-- `sample/` is this mod in full, with a flag, `--shaderloader-sample`, that renders an object with the game's shader and the
-  built one, saves both PNGs under `BepInEx/shaderloader-sample/`, logs pass or fail and quits.
+  raised once on the main thread before the game loads its first material. The loader never touches a material: swapping is
+  yours. A built shader has the game shader's name, properties, passes and fallback.
+- [`sample/`](sample) is this mod in full, with a flag, `--shaderloader-sample`, that renders an object with the game's shader
+  and the built one, saves both PNGs under `BepInEx/shaderloader-sample/`, logs pass or fail and quits.
 - `--shaderloader-dump` writes the decompile and the edited HLSL of every added shader (also of one that fails) to
   `BepInEx/shaderloader-dump/`.
-- What an edit can do: `docs/edits.md`. What the loader does and promises: `docs/loader.md`.
+- What an edit can do: [`docs/edits.md`](docs/edits.md). What the loader does and promises: [`docs/loader.md`](docs/loader.md).
+  The shader format it writes: [`docs/unity-shader-format.md`](docs/unity-shader-format.md).
 
-## Building
-`scripts/build.sh` builds the plugin (`dist/ShaderLoader`), the sample (`dist/ShaderLoaderSample`) and the tools, and runs
-the tests; none needs the game.
+## Build
+Needs git, the .NET 10 SDK and network (`decompiler/fetch.sh` clones [USCSandbox](https://github.com/nesrak1/USCSandbox) at a
+pinned commit and applies the patches in `decompiler/patches`). The game is not needed.
+- `scripts/build.sh` builds the plugin (`dist/ShaderLoader`), the sample (`dist/ShaderLoaderSample`) and the tools, and runs
+  the tests.
+- `scripts/lint.sh` runs the checks CI runs, `scripts/package.sh` packs the plugin for Thunderstore into `dist/package`.
+- `tools/compile.sh` compiles the test programs under Wine with Microsoft's and with vkd3d's compiler (environment: `WINE`,
+  `WINEPREFIX`, `MS_D3DCOMPILER` for a Microsoft `d3dcompiler_47.dll`); `tools/ShaderLoader.Cli` lists, dumps, edits,
+  inspects and checks the shaders of a game's data folder. `template/build.sh` rebuilds the template bundle and needs Unity
+  2022.3.62f3.
 
-## Notes
-- Plan and decisions: `DSP/docs/shader-loader.md`. Rules for agents: `docs/agents.md`.
-- Licence: GPL-3.0 (contains USCSandbox, GPL-3.0). AssetsTools.NET and AssetRipper.Primitives are MIT.
-- No game code in this repository: no decompiled HLSL, no bytecode of game shaders, not in tests either.
+Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Licence
+GPL-3.0, because it contains USCSandbox (GPL-3.0). The licences of the other code it ships are in
+[`THIRD-PARTY.md`](THIRD-PARTY.md).
+
+## Credits
+- [USCSandbox](https://github.com/nesrak1/USCSandbox) by nesrak1 and the shader converter of
+  [AssetRipper](https://github.com/AssetRipper/AssetRipper) it comes from: the decompiler.
+- [AssetsTools.NET](https://github.com/nesrak1/AssetsTools.NET) by nesrak1 and
+  [AssetRipper.Primitives](https://github.com/AssetRipper/AssetRipper.Primitives): reading and writing Unity's files.
+- The HLSL compiler is the system's: Microsoft's `d3dcompiler_47.dll` on Windows, [vkd3d](https://gitlab.winehq.org/wine/vkd3d)
+  through Wine on a Mac or Linux.

@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.Text;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader;
@@ -13,7 +13,6 @@ public sealed class ShaderResult
     public string Error;       // null on success
     public bool Cached;
     public string Warning;     // something that did not stop the shader, e.g. a cache file that could not be written
-    public double Ms;          // time spent on it, on its worker
 
     public bool Ok => Bundle != null;
 }
@@ -41,9 +40,9 @@ public sealed class ShaderRun : IDisposable
     private readonly int _threads;
     private readonly string _dumpDir;
     private readonly BlockingCollection<ShaderResult> _results;
-    private readonly System.Threading.CancellationTokenSource _cancel = new System.Threading.CancellationTokenSource();
-    private readonly List<System.Threading.Thread> _workers = new List<System.Threading.Thread>();
-    private int _next = -1, _taken, _hits, _built, _failed;
+    private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
+    private readonly List<Thread> _workers = new List<Thread>();
+    private int _next = -1, _taken, _cached, _built, _failed;
     private bool _started;
 
     // sets: each set builds every shader it names. Every key holds this assembly's build id. dumpDir: when set, the decompile
@@ -54,14 +53,14 @@ public sealed class ShaderRun : IDisposable
         _compiler = compiler;
         _cache = new BuildCache(cacheDir);
         _dumpDir = dumpDir;
-        var common = Hashing.Sha256(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", "slc1", typeof(ShaderRun).Module.ModuleVersionId, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
+        var common = Hashing.Sha256(Encoding.UTF8.GetBytes(string.Join("\n", typeof(ShaderRun).Module.ModuleVersionId, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
         foreach (EditSet set in sets)
         {
             CacheKey setKey = set.Key();
             string uncacheable = setKey.UncacheableBecause;
             foreach (string shader in set.Shaders)
             {
-                var key = Hashing.Hex(Hashing.Sha256(common.Concat(setKey.Bytes).Concat(System.Text.Encoding.UTF8.GetBytes(shader)).ToArray()));
+                var key = Hashing.Hex(Hashing.Sha256(common.Concat(setKey.Bytes).Concat(Encoding.UTF8.GetBytes(shader)).ToArray()));
                 _items.Add(new Item
                 {
                     Shader = shader,
@@ -83,15 +82,15 @@ public sealed class ShaderRun : IDisposable
     public IReadOnlyList<(string Shader, string Key)> Keys => _items.Select(i => (i.Shader, i.Key)).ToList();
 
     // Results the caller has taken.
-    public int Taken => System.Threading.Volatile.Read(ref _taken);
+    public int Taken => Volatile.Read(ref _taken);
 
     public bool IsFinished => Taken >= Total;
 
-    public int Cached => System.Threading.Volatile.Read(ref _hits);
+    public int Cached => Volatile.Read(ref _cached);
 
-    public int Built => System.Threading.Volatile.Read(ref _built);
+    public int Built => Volatile.Read(ref _built);
 
-    public int Failed => System.Threading.Volatile.Read(ref _failed);
+    public int Failed => Volatile.Read(ref _failed);
 
     // Cache files deleted at the start because no shader asks for them any more.
     public int Pruned { get; private set; }
@@ -114,7 +113,7 @@ public sealed class ShaderRun : IDisposable
         for (int i = 0; i < _threads; i++)
         {
             // A big stack: the decompiler and the edit graph recurse over a program.
-            var thread = new System.Threading.Thread(Work, 16 * 1024 * 1024) { IsBackground = true, Name = "ShaderLoader " + i };
+            var thread = new Thread(RunWorker, 16 * 1024 * 1024) { IsBackground = true, Name = "ShaderLoader " + i };
             _workers.Add(thread);
             thread.Start();
         }
@@ -125,7 +124,7 @@ public sealed class ShaderRun : IDisposable
     {
         if (_results.TryTake(out result))
         {
-            System.Threading.Interlocked.Increment(ref _taken);
+            Interlocked.Increment(ref _taken);
             return true;
         }
         return false;
@@ -140,28 +139,28 @@ public sealed class ShaderRun : IDisposable
         {
             if (_results.TryTake(out var result, 50))
             {
-                System.Threading.Interlocked.Increment(ref _taken);
+                Interlocked.Increment(ref _taken);
                 yield return result;
             }
         }
     }
 
-    private void Work()
+    private void RunWorker()
     {
         try
         {
             for (; ; )
             {
-                int at = System.Threading.Interlocked.Increment(ref _next);
-                if (at >= _items.Count || _cancel.IsCancellationRequested)
+                int index = Interlocked.Increment(ref _next);
+                if (index >= _items.Count || _cancel.IsCancellationRequested)
                     return;
-                var result = Process(_items[at]);
+                var result = BuildOrLoad(_items[index]);
                 if (!result.Ok)
-                    System.Threading.Interlocked.Increment(ref _failed);
+                    Interlocked.Increment(ref _failed);
                 else if (result.Cached)
-                    System.Threading.Interlocked.Increment(ref _hits);
+                    Interlocked.Increment(ref _cached);
                 else
-                    System.Threading.Interlocked.Increment(ref _built);
+                    Interlocked.Increment(ref _built);
                 _results.Add(result, _cancel.Token);
             }
         }
@@ -170,16 +169,15 @@ public sealed class ShaderRun : IDisposable
         }
     }
 
-    private ShaderResult Process(Item item)
+    private ShaderResult BuildOrLoad(Item item)
     {
-        var sw = Stopwatch.StartNew();
         var result = new ShaderResult { Shader = item.Shader, SetId = item.Set.Id };
         try
         {
             if (_dumpDir != null)
                 Dump(item);
             result.Warning = item.NoCacheNote;
-            result.Bundle = item.Cacheable ? _cache.Read(item.File, item.Key) : null;
+            result.Bundle = item.Cacheable ? _cache.Read(item.File) : null;
             result.Cached = result.Bundle != null;
             if (result.Bundle == null)
             {
@@ -187,7 +185,7 @@ public sealed class ShaderRun : IDisposable
                 try
                 {
                     if (item.Cacheable)
-                        _cache.Write(item.File, item.Key, result.Bundle);
+                        _cache.Write(item.File, result.Bundle);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
@@ -201,7 +199,6 @@ public sealed class ShaderRun : IDisposable
             result.Cached = false;
             result.Error = e is EditException || e is KeyNotFoundException || e is InvalidOperationException ? e.Message : e.GetType().Name + ": " + e.Message;
         }
-        result.Ms = sw.Elapsed.TotalMilliseconds;
         return result;
     }
 
@@ -217,8 +214,8 @@ public sealed class ShaderRun : IDisposable
             {
                 foreach (var program in _builder.Edit(item.Shader, item.Set))
                 {
-                    string kw = program.AddedKeywords.Length == 0 ? "" : "+" + string.Join("+", program.AddedKeywords);
-                    File.WriteAllText(Path.Combine(dir, $"{program.Source.Index}.edited{kw}.hlsl"), program.Hlsl);
+                    string suffix = VariantRow.KeywordSuffix(program.AddedKeywords);
+                    File.WriteAllText(Path.Combine(dir, $"{program.Source.Index}.edited{suffix}.hlsl"), program.Hlsl);
                 }
             }
             catch (EditException e)

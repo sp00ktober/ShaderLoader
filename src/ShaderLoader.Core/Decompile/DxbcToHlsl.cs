@@ -2,7 +2,6 @@ using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
-using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
 
 namespace ShaderLoader.Decompile;
 
@@ -12,7 +11,6 @@ namespace ShaderLoader.Decompile;
 public partial class DxbcToHlsl
 {
     // Bits of the global flags.
-    private const int RefactoringAllowed = 1;
     private const int EarlyDepthStencil = 4;
 
     private readonly DirectXCompiledShader _shader;
@@ -36,27 +34,11 @@ public partial class DxbcToHlsl
     private SHDRInstruction _instruction;
     private readonly Dictionary<string, string> _editedOperandTexts = new Dictionary<string, string>();
 
-    // The compile target, e.g. ps_5_0.
-    public string Target { get; }
-
-    // The bytecode was built without refactoringAllowed: compile with IEEE strictness.
-    public bool Strict => (_globalFlags & RefactoringAllowed) == 0;
-
     public DxbcToHlsl(DirectXCompiledShader shader, ShaderParams parameters)
     {
         _shader = shader;
         _parameters = parameters;
         _code = shader.Shdr;
-        string stage = _code.shaderType switch
-        {
-            DxType.Vertex => "vs",
-            DxType.Pixel => "ps",
-            DxType.Geometry => "gs",
-            DxType.Hull => "hs",
-            DxType.Domain => "ds",
-            _ => "cs",
-        };
-        Target = $"{stage}_{_code.majorVersion}_{_code.minorVersion}";
     }
 
     // Reads the declarations and signatures; the graph and Write both need them. Idempotent.

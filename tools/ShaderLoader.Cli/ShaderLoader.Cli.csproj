@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Runs ShaderLoader.Core outside the game: dumps a game shader's decompile for mod authors. -->
+  <!-- Runs ShaderLoader.Core outside the game: dumps, edits and inspects game shaders for mod authors. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

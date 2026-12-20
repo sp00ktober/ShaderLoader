@@ -24,15 +24,15 @@ public static class Bytecode
         return dxbc;
     }
 
-    // The data offset and size of the chunk with this tag, or (-1, 0) when the container has none.
-    public static (int Offset, int Size) Chunk(byte[] dxbc, string tag)
+    // The data offset and size of the first chunk with one of these tags, or (-1, 0) when the container has none.
+    public static (int Offset, int Size) Chunk(byte[] dxbc, params string[] tags)
     {
         int count = BitConverter.ToInt32(dxbc, 28);
         for (int i = 0; i < count; i++)
         {
-            int off = BitConverter.ToInt32(dxbc, 32 + 4 * i);
-            if (Encoding.ASCII.GetString(dxbc, off, 4) == tag)
-                return (off + 8, BitConverter.ToInt32(dxbc, off + 4));
+            int chunkOffset = BitConverter.ToInt32(dxbc, 32 + 4 * i);
+            if (tags.Contains(Encoding.ASCII.GetString(dxbc, chunkOffset, 4)))
+                return (chunkOffset + 8, BitConverter.ToInt32(dxbc, chunkOffset + 4));
         }
         return (-1, 0);
     }
@@ -40,15 +40,8 @@ public static class Bytecode
     // The SHDR or SHEX chunk's data offset.
     private static int Code(byte[] dxbc)
     {
-        int count = BitConverter.ToInt32(dxbc, 28);
-        for (int i = 0; i < count; i++)
-        {
-            int off = BitConverter.ToInt32(dxbc, 32 + 4 * i);
-            string tag = Encoding.ASCII.GetString(dxbc, off, 4);
-            if (tag == "SHDR" || tag == "SHEX")
-                return off + 8;
-        }
-        throw new InvalidOperationException("no shader code chunk");
+        int offset = Chunk(dxbc, "SHDR", "SHEX").Offset;
+        return offset >= 0 ? offset : throw new InvalidOperationException("no shader code chunk");
     }
 
     public static string Target(byte[] dxbc)
@@ -65,11 +58,5 @@ public static class Bytecode
         return (first & 0x7ff) != 106 || ((first >> 11) & 1) == 0; // dcl_globalFlags
     }
 
-    public static string Hash(byte[] dxbc)
-    {
-        var sb = new StringBuilder();
-        for (int i = 4; i < 20; i++)
-            sb.Append(dxbc[i].ToString("x2"));
-        return sb.ToString();
-    }
+    public static string Hash(byte[] dxbc) => Hashing.Hex(dxbc.Skip(4).Take(16).ToArray());
 }

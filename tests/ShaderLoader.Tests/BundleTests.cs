@@ -9,10 +9,10 @@ namespace ShaderLoader.Tests;
 public class BundleTests
 {
     // A copy of the study data where InputsBase lists InputsVec as a dependency (as a fallback or UsePass shader would be).
-    private static string DataWithDependency()
+    private static TempFolder DataWithDependency()
     {
-        string dir = Directory.CreateTempSubdirectory("dep").FullName;
-        string path = Path.Combine(dir, "study.assets");
+        var folder = new TempFolder("dep");
+        string path = folder.File("study.assets");
         File.Copy(Directory.GetFiles(Study.Data).Single(), path);
         var manager = new AssetsManager();
         var file = manager.LoadAssetsFile(path, false);
@@ -40,7 +40,7 @@ public class BundleTests
         manager.UnloadAll(true);
         File.WriteAllBytes(path + ".new", bytes.ToArray());
         File.Move(path + ".new", path, true);
-        return dir;
+        return folder;
     }
 
     private static byte[] Build(ShaderBuilder builder, string shader) =>
@@ -49,21 +49,13 @@ public class BundleTests
     [TestMethod]
     public void ABundleDoesNotDependOnTheOnesBuiltBefore()
     {
-        string dir = DataWithDependency();
-        try
-        {
-            byte[] template = File.ReadAllBytes(Study.File("shaderloader-template.bundle"));
-            using var fresh = new ShaderBuilder(dir, template);
-            byte[] alone = Build(fresh, "InputsVec");
-            using var used = new ShaderBuilder(dir, template);
-            byte[] withDependency = Build(used, "InputsBase");
-            CollectionAssert.AreNotEqual(alone, withDependency);
-            CollectionAssert.AreEqual(alone, Build(used, "InputsVec"), "built after a shader that links another file");
-            CollectionAssert.AreEqual(withDependency, Build(used, "InputsBase"), "built twice");
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
+        using var folder = DataWithDependency();
+        using var fresh = new ShaderBuilder(folder.Path, Study.Template);
+        byte[] alone = Build(fresh, "InputsVec");
+        using var used = new ShaderBuilder(folder.Path, Study.Template);
+        byte[] withDependency = Build(used, "InputsBase");
+        CollectionAssert.AreNotEqual(alone, withDependency);
+        CollectionAssert.AreEqual(alone, Build(used, "InputsVec"), "built after a shader that links another file");
+        CollectionAssert.AreEqual(withDependency, Build(used, "InputsBase"), "built twice");
     }
 }

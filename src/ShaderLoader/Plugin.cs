@@ -13,18 +13,17 @@ namespace ShaderLoader;
 // Mods that change game shaders depend on this plugin ([BepInDependency(ShaderLoader.Plugin.Guid)]), register edit sets with
 // Shaders.Add in Awake and take the built shaders from Shaders.Built once Shaders.Ready is raised. NewBuilder and Load are
 // for tools that build a shader by hand.
-[BepInPlugin(Guid, "ShaderLoader", Version)]
+[BepInPlugin(Guid, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid = "shaderloader";
-    public const string Version = "0.2.0";
 
     internal static ManualLogSource Log;
     internal static string Dir;
     internal static ConfigEntry<string> CompilerFile;
     internal static ConfigEntry<int> Threads;
 
-    private void Awake()
+    internal void Awake() // called by Unity
     {
         Log = Logger;
         Dir = Path.GetDirectoryName(Info.Location);
