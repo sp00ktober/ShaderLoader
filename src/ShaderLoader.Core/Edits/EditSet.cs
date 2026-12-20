@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Reflection;
-
 namespace ShaderLoader.Edits;
 
 // The edits one mod makes to a game shader (or a family of them), as the builder applies them: the mod's own HLSL and
@@ -73,8 +70,14 @@ public sealed class EditSet : IShaderEdits
     }
 
     // What the result of this set depends on, as bytes for a cache key: its data, and for every filter and edit the module
-    // it comes from (its version id changes with every build of the mod) and the plain values its closure holds.
-    public byte[] Fingerprint()
+    // it comes from (its version id changes with every build of the mod) and the values its closure holds, see CacheKey.
+    public byte[] Fingerprint() => BuildKey().Bytes;
+
+    // Why the key cannot tell two builds of this set apart (a captured value of a type it does not cover, named by its
+    // field), or null. The cache is neither read nor written for such a set.
+    internal string UncacheableBecause => BuildKey().UncacheableBecause;
+
+    private CacheKey BuildKey()
     {
         using (var stream = new MemoryStream())
         using (var writer = new BinaryWriter(stream))
@@ -105,31 +108,17 @@ public sealed class EditSet : IShaderEdits
                 writer.Write(name);
                 writer.Write(value);
             }
+            var key = new CacheKey(writer);
             writer.Write(_steps.Count);
             foreach (Step step in _steps)
             {
                 writer.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
-                WriteDelegate(writer, step.Filter);
-                WriteDelegate(writer, step.Edit);
+                key.WriteDelegate("filter", step.Filter);
+                key.WriteDelegate("edit", step.Edit);
             }
             writer.Flush();
-            return stream.ToArray();
-        }
-    }
-
-    private static void WriteDelegate(BinaryWriter writer, Delegate edit)
-    {
-        var method = edit.Method;
-        writer.Write(method.Module.ModuleVersionId.ToByteArray());
-        writer.Write(method.MetadataToken);
-        for (Type type = edit.Target?.GetType(); type != null && type != typeof(object); type = type.BaseType)
-        {
-            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).OrderBy(f => f.Name, StringComparer.Ordinal))
-            {
-                object value = field.GetValue(edit.Target);
-                writer.Write(field.Name);
-                writer.Write(value is string || value is Enum || (value != null && value.GetType().IsPrimitive) ? Convert.ToString(value, CultureInfo.InvariantCulture) : "");
-            }
+            key.Bytes = stream.ToArray();
+            return key;
         }
     }
 

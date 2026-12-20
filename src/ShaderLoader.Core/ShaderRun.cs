@@ -30,6 +30,8 @@ public sealed class ShaderRun : IDisposable
         public EditSet Set;
         public string Key;
         public string File;
+        public bool Cacheable;
+        public string NoCacheNote; // why the set is not cached; on the first shader of the set only, so it is logged once
     }
 
     private readonly List<Item> _items = new List<Item>();
@@ -56,10 +58,11 @@ public sealed class ShaderRun : IDisposable
         foreach (EditSet set in sets)
         {
             var fingerprint = set.Fingerprint();
+            string uncacheable = set.UncacheableBecause;
             foreach (string shader in set.Shaders)
             {
                 var key = Hashing.Hex(Hashing.Sha256(common.Concat(fingerprint).Concat(System.Text.Encoding.UTF8.GetBytes(shader)).ToArray()));
-                _items.Add(new Item { Shader = shader, Set = set, Key = key, File = BuildCache.FileName(shader, key) });
+                _items.Add(new Item { Shader = shader, Set = set, Key = key, File = BuildCache.FileName(shader, key), Cacheable = uncacheable == null, NoCacheNote = shader == set.Shaders[0] && uncacheable != null ? $"set '{set.Id}' is not cached: {uncacheable}" : null });
             }
         }
         _threads = Math.Max(1, Math.Min(threads, Math.Max(1, _items.Count)));
@@ -167,14 +170,16 @@ public sealed class ShaderRun : IDisposable
         {
             if (_dumpDir != null)
                 Dump(item);
-            result.Bundle = _cache.Read(item.File, item.Key);
+            result.Warning = item.NoCacheNote;
+            result.Bundle = item.Cacheable ? _cache.Read(item.File, item.Key) : null;
             result.Cached = result.Bundle != null;
             if (result.Bundle == null)
             {
                 result.Bundle = _builder.Build(item.Shader, _compiler, item.Set);
                 try
                 {
-                    _cache.Write(item.File, item.Key, result.Bundle);
+                    if (item.Cacheable)
+                        _cache.Write(item.File, item.Key, result.Bundle);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
