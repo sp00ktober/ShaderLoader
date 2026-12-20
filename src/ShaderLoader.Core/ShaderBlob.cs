@@ -166,20 +166,19 @@ public sealed class ShaderBlob
     }
 
     // Puts dxbc in place of the source program's DXBC, for this pass and stage only: in its entry when no other pass or stage
-    // lists it, else in a copy that this pass and stage list from then on. Returns the entry.
-    public int Replace(ShaderProgram source, byte[] dxbc)
+    // lists it, else in a copy that this pass and stage list from then on.
+    public void Replace(ShaderProgram source, byte[] dxbc)
     {
         int index = CurrentEntry(source);
         if (!IsListedElsewhere(source, index))
         {
             Replace(index, dxbc);
-            return index;
+            return;
         }
         int copy = AddEntry(WithDxbc(ReadEntry(index), dxbc), index);
         foreach (var use in UsesOf(source))
             SubProgramOf(use)["m_BlobIndex"].AsUInt = (uint)copy;
         _copiedTo[(source.SubShader, source.Pass, source.Stage, source.Index)] = copy;
-        return copy;
     }
 
     // A new entry in the segment of the entry neighbor; returns its index.
@@ -220,8 +219,8 @@ public sealed class ShaderBlob
 
     // A new program for the source's keywords plus added: the entry holds dxbc, and every tier of the source's pass and stage
     // that lists the source lists it too, with the parameter entry paramFor gives for that place. The shader's keyword table
-    // gets the added keywords it lacks, and the stage's keyword state mask the indices of all of them. Returns the entry.
-    public int AddVariant(ShaderProgram source, string[] added, byte[] dxbc, Func<ProgramUse, int> paramFor)
+    // gets the added keywords it lacks, and the stage's keyword state mask the indices of all of them.
+    public void AddVariant(ShaderProgram source, string[] added, byte[] dxbc, Func<ProgramUse, int> paramFor)
     {
         var indices = KeywordIndices(added);
         var keywords = source.Keywords.Concat(added).Distinct().OrderBy(k => k, StringComparer.Ordinal).ToArray();
@@ -233,7 +232,6 @@ public sealed class ShaderBlob
         foreach (var use in UsesOf(source).OrderByDescending(u => u.Tier).ThenByDescending(u => u.Position))
             AddSlot(stageProgram, use, index, indices, paramFor);
         ExtendKeywordMask(stageProgram, indices);
-        return index;
     }
 
     // Lays the entries out again in their segments' order and stores the platform's segments compressed.
