@@ -1,6 +1,7 @@
 using ShaderLoader.Decompile;
+using ShaderLoader.Edits;
 
-namespace ShaderLoader.Edits;
+namespace ShaderLoader.Proof;
 
 // Runs a graph on made-up inputs: the same inputs give the same outputs for two compiles of one computation. Floats are
 // doubles, so the order and the fusing of operations do not show; they are bits only where an integer instruction reads

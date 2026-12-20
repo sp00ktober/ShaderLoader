@@ -1,46 +1,24 @@
 using ShaderLoader;
 
-const string Usage = "usage: ShaderLoader.Cli dump <game data dir> <out dir> <shader name>... | --list\n"
-    + "       ShaderLoader.Cli graph <game data dir> <names file> <out tsv>\n"
-    + "       ShaderLoader.Cli identity <game data dir> <names file> <out dir> <sample size>\n"
-    + "       ShaderLoader.Cli canon <base dir> <dir>...\n"
-    + "       ShaderLoader.Cli edit <game data dir> <assembly> <out dir> [--set <id>] [shader...]";
-if (args.Length > 0 && args[0] == "edit")
-{
-    return EditCommand.Run(args);
-}
-if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "canon"))
-{
-    return Corpus.Run(args);
-}
-if (args.Length < 4 || args[0] != "dump")
-{
-    Console.Error.WriteLine(Usage);
-    return 2;
-}
+const string Usage = "usage: ShaderLoader.Cli list <game data dir or bundle>\n"
+    + "       ShaderLoader.Cli dump <game data dir or bundle> <out dir> <shader name>...\n"
+    + "       ShaderLoader.Cli edit <game data dir> <assembly> <out dir> [--set <id>] [shader...]\n"
+    + "       ShaderLoader.Cli inspect <game data dir or bundle> [shader name] [--fields]\n"
+    + "       ShaderLoader.Cli check <game data dir> [names file]";
 
-using var builder = new ShaderBuilder(args[1], File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "shaderloader-template.bundle")));
-if (args[3] == "--list")
+switch (args.FirstOrDefault())
 {
-    foreach (var name in builder.Names())
-        Console.WriteLine(name);
-    return 0;
+    case "list":
+        return ListCommand.Run(args);
+    case "dump":
+        return DumpCommand.Run(args);
+    case "edit":
+        return EditCommand.Run(args);
+    case "inspect":
+        return InspectCommand.Run(args);
+    case "check":
+        return CheckCommand.Run(args);
+    default:
+        Console.Error.WriteLine(Usage);
+        return 2;
 }
-
-int failed = 0;
-foreach (var name in args.Skip(3))
-{
-    try
-    {
-        var rows = builder.Dump(name, Path.Combine(args[2], name.Replace('/', '_')));
-        int bad = rows.Count(r => !r.IsOk);
-        Console.WriteLine($"{name}: {rows.Count} variants, {bad} not written");
-        failed += bad;
-    }
-    catch (KeyNotFoundException e)
-    {
-        Console.WriteLine(e.Message);
-        failed++;
-    }
-}
-return failed == 0 ? 0 : 1;

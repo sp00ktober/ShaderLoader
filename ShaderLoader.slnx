@@ -8,5 +8,6 @@
   <Project Path="src/ShaderLoader/ShaderLoader.csproj" />
   <Project Path="tests/ShaderLoader.Tests/ShaderLoader.Tests.csproj" />
   <Project Path="tools/ShaderLoader.Cli/ShaderLoader.Cli.csproj" />
+  <Project Path="tools/ShaderLoader.Proof/ShaderLoader.Proof.csproj" />
   <Project Path="tools/compile/Compile.csproj" />
 </Solution>

@@ -1,6 +1,7 @@
 using ShaderLoader.Decompile;
+using ShaderLoader.Edits;
 
-namespace ShaderLoader.Edits;
+namespace ShaderLoader.Proof;
 
 // A digest of what a program computes, independent of instruction order, registers, and how components are grouped into
 // instructions: one hash per output component, and one of all discards. Two compiles of the same computation have the same
@@ -61,7 +62,7 @@ public static class Equivalence
         return s;
     }
 
-    private static ulong Of(Sum s) => Sequence(s.Terms.SelectMany(t => new[] { t.Key, (ulong)System.BitConverter.DoubleToInt64Bits(Math.Round(t.Value, 5)) }));
+    private static ulong Of(Sum s) => Sequence(s.Terms.SelectMany(t => new[] { t.Key, (ulong)BitConverter.DoubleToInt64Bits(Math.Round(t.Value, 5)) }));
 
     // A product of sums: a single term of each multiplies out (their constants multiply, their factors join); a sum with
     // several terms stays one factor.
@@ -121,7 +122,7 @@ public static class Equivalence
             switch (n.Kind)
             {
                 case ValueKind.Constant when n.Type == null || n.Type == DxbcToHlsl.T.F:
-                    s = Constant(System.BitConverter.ToSingle(System.BitConverter.GetBytes(n.Bits), 0));
+                    s = Constant(BitConverter.ToSingle(BitConverter.GetBytes(n.Bits), 0));
                     break;
                 case ValueKind.Neg when n.Type == DxbcToHlsl.T.F:
                     s = Scale(a[0], -1);
