@@ -268,7 +268,7 @@ internal sealed partial class GraphBuilder
     // The value of one component of a stage input, held in the input's register from the start of the program.
     public static Node StageInputNode(int id, SignatureElement element, int component)
     {
-        var node = new Node { Id = id, Kind = ValueKind.Interpolant, Type = element.Type, Name = element.Semantic, Component = component };
+        var node = new Node { Id = id, Kind = ValueKind.StageInput, Type = element.Type, Name = element.Semantic, Component = component };
         node.Homes.Add(new Home { InstructionIndex = -1, Place = new RegisterComponent(RegisterFile.StageInput, element.Register, 0, component) });
         return node;
     }
@@ -277,7 +277,7 @@ internal sealed partial class GraphBuilder
     {
         if (!_systemInputs.TryGetValue(name, out Node node))
         {
-            _systemInputs[name] = node = AddLeaf(ValueKind.Interpolant, UInt, name, 0);
+            _systemInputs[name] = node = AddLeaf(ValueKind.StageInput, UInt, name, 0);
         }
         return node;
     }

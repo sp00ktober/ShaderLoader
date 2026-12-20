@@ -112,7 +112,7 @@ public sealed class Value
     public IReadOnlyList<string> Leaves => Program.LeavesOf(Nodes);
 
     // It is a stage input, at most moved or negated.
-    public bool IsInterpolant => Nodes.All(Program.IsInterpolant);
+    public bool IsStageInput => Nodes.All(Program.IsStageInput);
 
     // Follows the only use as long as there is one and a value uses it; with throughConstantsOnly: true only through values that take
     // nothing but constants besides it. Gives the last value reached.

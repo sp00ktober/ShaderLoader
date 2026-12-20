@@ -32,8 +32,8 @@ public partial class EditTests
         return new SourceProgram(program, Decompiler(name, blob), "Test/Shader");
     }
 
-    // The pixel program's dot product of the light direction with an interpolant, and the negated one.
-    private static DotMatch LitDot(EditProgram p) => p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsInterpolant);
+    // The pixel program's dot product of the light direction with a stage input, and the negated one.
+    private static DotMatch LitDot(EditProgram p) => p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsStageInput);
 
     private static DotMatch NegatedDot(EditProgram p) => p.Dots("_LightDir").Single(d => d.Sign < 0);
 
@@ -65,15 +65,15 @@ public partial class EditTests
         Edited("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir").Exactly(3);
-            Assert.AreEqual(2, dots.Count(d => d.Other.IsInterpolant));
+            Assert.AreEqual(2, dots.Count(d => d.Other.IsStageInput));
             Assert.AreEqual(1, dots.Count(d => d.Sign < 0));
             Assert.AreEqual(0, p.Dots("_Gain").Count);
             var negated = dots.Single(d => d.Sign < 0);
             CollectionAssert.AreEqual(new[] { "TEXCOORD1" }, negated.Other.Leaves.ToArray());
             Assert.AreEqual(3, negated.Other.Count);
-            var fixedDot = dots.Single(d => !d.Other.IsInterpolant);
+            var fixedDot = dots.Single(d => !d.Other.IsStageInput);
             CollectionAssert.AreEqual(new[] { "_Other" }, fixedDot.Other.Leaves.ToArray());
-            CollectionAssert.AreEqual(new[] { "TEXCOORD0", "_LightDir" }, dots.Single(d => d.Sign > 0 && d.Other.IsInterpolant).Result.Leaves.ToArray());
+            CollectionAssert.AreEqual(new[] { "TEXCOORD0", "_LightDir" }, dots.Single(d => d.Sign > 0 && d.Other.IsStageInput).Result.Leaves.ToArray());
         });
     }
 
@@ -103,7 +103,7 @@ public partial class EditTests
             Assert.IsFalse(lit.Scales("_Other"));
             Assert.AreEqual(JoinKind.Mix, lit.Joins("_Other")[0].Kind);
             Assert.IsFalse(lit.Meets("_NoSuch"));
-            var constant = p.Dots("_LightDir").Single(d => !d.Other.IsInterpolant).Result;
+            var constant = p.Dots("_LightDir").Single(d => !d.Other.IsStageInput).Result;
             Assert.IsTrue(constant.Meets("_LightColor"));
             Assert.IsFalse(constant.Scales("_LightColor"));
             Assert.IsTrue(lit.Joins(constant).Count > 0);
@@ -126,7 +126,7 @@ public partial class EditTests
     [TestMethod]
     public void ScalesThrowsWhenShared()
     {
-        var e = Throws("Mixed", Shared(), p => p.Values(ValueKind.Interpolant)[0].Scales("_K"));
+        var e = Throws("Mixed", Shared(), p => p.Values(ValueKind.StageInput)[0].Scales("_K"));
         StringAssert.Contains(e.Message, "scale");
         StringAssert.Contains(e.Message, "Test/Shader");
     }
@@ -189,8 +189,8 @@ public partial class EditTests
     private static string Second(EditProgram p, string expr, string from = "TEXCOORD0")
     {
         var m = p.Values(ValueKind.Op).Where(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" })).Single(v => v.Uses.Count == 2);
-        string again = m.Again(p.Interpolant(from), expr);
-        m.Replace(m.Uses.Skip(1), again, p.Interpolant("TEXCOORD1"));
+        string again = m.Again(p.StageInput(from), expr);
+        m.Replace(m.Uses.Skip(1), again, p.StageInput("TEXCOORD1"));
         return again;
     }
 
@@ -208,14 +208,14 @@ public partial class EditTests
     [TestMethod]
     public void AgainRefusesWhatIsNotArithmetic()
     {
-        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Op).Single(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" }) && v.Uses.Count == 1).Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Op).Single(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" }) && v.Uses.Count == 1).Again(p.StageInput("TEXCOORD0"), "1.0"));
         StringAssert.Contains(e.Message, "Again");
     }
 
     [TestMethod]
     public void AgainRefusesAnInputOperand()
     {
-        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Saturate).Single().Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Saturate).Single().Again(p.StageInput("TEXCOORD0"), "1.0"));
         StringAssert.Contains(e.Message, "not a constant");
     }
 
@@ -253,33 +253,33 @@ public partial class EditTests
     public Task ReplaceWithArgs() => Snapshot(Edited("Light", Light(), p =>
     {
         var dots = p.Dots("_LightDir");
-        var lit = dots.Single(d => d.Sign > 0 && d.Other.IsInterpolant);
-        var other = dots.Single(d => !d.Other.IsInterpolant);
+        var lit = dots.Single(d => d.Sign > 0 && d.Other.IsStageInput);
+        var other = dots.Single(d => !d.Other.IsStageInput);
         other.Replace("{0} * {1}", lit.Result);
     }));
 
     [TestMethod]
-    public void Interpolant()
+    public void StageInput()
     {
         Edited("Position", Tint(), p =>
         {
-            var pos = p.Interpolant("sv_position");
+            var pos = p.StageInput("sv_position");
             Assert.AreEqual(4, pos.Count);
-            Assert.IsTrue(pos.IsInterpolant);
+            Assert.IsTrue(pos.IsStageInput);
             Assert.AreEqual("SV_POSITION", pos.Leaves.Single().ToUpperInvariant());
             // The read component is the graph's own value, the others are made.
             Assert.IsTrue(pos[0].Uses.Count > 0);
             Assert.AreEqual(0, pos[1].Uses.Count);
-            Assert.AreEqual(3, p.Interpolant("TEXCOORD0").Count);
+            Assert.AreEqual(3, p.StageInput("TEXCOORD0").Count);
         });
-        Edited("NoPosition", Tint(), p => Assert.AreEqual(4, p.Interpolant("SV_POSITION").Count));
-        StringAssert.Contains(Throws("Position", Tint(), p => p.Interpolant("COLOR0")).Message, "COLOR0");
+        Edited("NoPosition", Tint(), p => Assert.AreEqual(4, p.StageInput("SV_POSITION").Count));
+        StringAssert.Contains(Throws("Position", Tint(), p => p.StageInput("COLOR0")).Message, "COLOR0");
     }
 
     [TestMethod]
-    public Task ReplaceWithAnUnreadInterpolant() => Snapshot(Edited("NoPosition", Tint(), p =>
+    public Task ReplaceWithAnUnreadStageInput() => Snapshot(Edited("NoPosition", Tint(), p =>
     {
-        var pos = p.Interpolant("SV_POSITION");
+        var pos = p.StageInput("SV_POSITION");
         p.Values(ValueKind.Mul).Where(v => v.Leaves.Contains("_Tint"))[0]
             .Replace("{0} + {1} * 0.001 + {2} * 0.002", pos[0], pos[1]);
     }));
@@ -443,7 +443,7 @@ void Suns() {
         Edited("Light", Light(), p =>
         {
             var lit = LitDot(p).Result;
-            var others = p.Dots("_LightDir").Where(d => !(d.Sign > 0 && d.Other.IsInterpolant));
+            var others = p.Dots("_LightDir").Where(d => !(d.Sign > 0 && d.Other.IsStageInput));
             foreach (var d in others)
             {
                 d.Replace("{0}");

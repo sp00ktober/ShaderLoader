@@ -20,7 +20,7 @@ internal sealed class IdentityCommand
         ("mods", (p, t) => ReplaceAll(p.Values(ValueKind.Neg).Concat(p.Values(ValueKind.Abs)), t)),
         ("texture", (p, t) => ReplaceAll(p.Values(ValueKind.Texture), t)),
         ("op", (p, t) => ReplaceAll(p.Values(ValueKind.Op), t)),
-        ("leaf", (p, t) => ReplaceAll(p.Values(ValueKind.Input).Concat(p.Values(ValueKind.Interpolant)).Concat(p.Values(ValueKind.Constant)), t)),
+        ("leaf", (p, t) => ReplaceAll(p.Values(ValueKind.Input).Concat(p.Values(ValueKind.StageInput)).Concat(p.Values(ValueKind.Constant)), t)),
         ("uses", (p, t) => ReplaceAll(AllValues(p), t, firstUseOnly: true)),
         ("all", (p, t) => ReplaceAll(AllValues(p), t)),
         ("control", (p, t) => ReplaceAll(p.Values(ValueKind.Add), t, "{0} + 0.01")),

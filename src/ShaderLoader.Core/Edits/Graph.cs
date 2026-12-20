@@ -3,7 +3,7 @@ using ShaderLoader.Decompile;
 
 namespace ShaderLoader.Edits;
 
-public enum ValueKind { Input, Interpolant, Constant, Add, Mul, Div, Neg, Abs, Saturate, Dot, Select, Texture, Op }
+public enum ValueKind { Input, StageInput, Constant, Add, Mul, Div, Neg, Abs, Saturate, Dot, Select, Texture, Op }
 
 // Where a value goes besides other values.
 public enum SinkKind { None, Output, Discard }
@@ -103,7 +103,7 @@ internal sealed class Node
     public Site ReadSite;
     public LeafSource Source;
 
-    public bool IsAvailableEverywhere => Kind == ValueKind.Input || Kind == ValueKind.Interpolant || Kind == ValueKind.Constant;
+    public bool IsAvailableEverywhere => Kind == ValueKind.Input || Kind == ValueKind.StageInput || Kind == ValueKind.Constant;
 
     // Computed as a float; bits of no known type (constants) only when everything reads them as floats.
     public bool IsFloat => Type == ScalarType.Float || (Type == null && Uses.Count > 0 && Uses.All(e => e.Required == ScalarType.Float));
@@ -121,6 +121,6 @@ internal sealed class Graph
     public readonly List<Node> Nodes = new List<Node>();
     public readonly List<Edge> Sinks = new List<Edge>();
 
-    // Stage input components the program's code never reads, made by Program.Interpolant; they have no uses.
+    // Stage input components the program's code never reads, made by Program.StageInput; they have no uses.
     public readonly Dictionary<(string, int), Node> Unread = new Dictionary<(string, int), Node>();
 }

@@ -93,7 +93,7 @@ public sealed class Program : ProgramInfo
     internal bool IsLive(Node node) => !Plan.IsZeroed(node);
 
     internal List<Node> LeavesNamed(string name) =>
-        Graph.Nodes.Where(n => (n.Kind == ValueKind.Input || n.Kind == ValueKind.Interpolant) && n.Name == name && IsLive(n)).ToList();
+        Graph.Nodes.Where(n => (n.Kind == ValueKind.Input || n.Kind == ValueKind.StageInput) && n.Name == name && IsLive(n)).ToList();
 
     // ---- Queries
 
@@ -102,12 +102,12 @@ public sealed class Program : ProgramInfo
 
     // The stage input of this semantic (case ignored), all its components: also one the game's code does not read, such
     // as SV_POSITION. Throws when the program has no such input.
-    public Value Interpolant(string semantic)
+    public Value StageInput(string semantic)
     {
         var element = Code.InputOf(semantic);
         if (element == null)
         {
-            throw Fail($"Interpolant(\"{semantic}\"): the program has no such stage input");
+            throw Fail($"StageInput(\"{semantic}\"): the program has no such stage input");
         }
         var nodes = new List<Node>();
         for (int component = 0; component < 4; component++)
@@ -116,7 +116,7 @@ public sealed class Program : ProgramInfo
             {
                 continue;
             }
-            Node node = Graph.Nodes.FirstOrDefault(x => x.Kind == ValueKind.Interpolant && x.Name == element.Semantic && x.Component == component);
+            Node node = Graph.Nodes.FirstOrDefault(x => x.Kind == ValueKind.StageInput && x.Name == element.Semantic && x.Component == component);
             if (node == null && !Graph.Unread.TryGetValue((element.Semantic, component), out node))
             {
                 node = GraphBuilder.StageInputNode(Graph.Nodes.Count + Graph.Unread.Count, element, component);
@@ -185,8 +185,8 @@ public sealed class Program : ProgramInfo
             .Select(node => node.Name).Distinct().OrderBy(name => name, StringComparer.Ordinal).ToList();
     }
 
-    internal static bool IsInterpolant(Node node) =>
-        node.Kind == ValueKind.Interpolant || (node.Kind == ValueKind.Neg && IsInterpolant(node.Args[0]));
+    internal static bool IsStageInput(Node node) =>
+        node.Kind == ValueKind.StageInput || (node.Kind == ValueKind.Neg && IsStageInput(node.Args[0]));
 
     private static HashSet<Node> Downstream(IEnumerable<Node> from) =>
         Reachable(from, node => node.Uses.Where(edge => edge.To != null).Select(edge => edge.To));

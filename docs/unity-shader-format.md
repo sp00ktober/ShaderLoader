@@ -59,5 +59,5 @@ A variant of source (keywords K) with added keywords A needs, as Unity's own bui
 What a `SHADOWS_SCREEN` variant of a ForwardAdd `DIRECTIONAL` pixel program needs besides, checked in the game (PBR Standard, an
 extra directional light with shadows): nothing. The pass's `SHADOWSUPPORT` tag and a variant in the
 vertex stage make no difference to the picture (the vertex stage's mask lacks the keyword, so it keeps its `DIRECTIONAL` program).
-A pixel program that reads an interpolant only Unity's own `SHADOWS_SCREEN` vertex program writes
+A pixel program that reads a stage input only Unity's own `SHADOWS_SCREEN` vertex program writes
 (`TRANSFER_VERTEX_TO_FRAGMENT`) needs the vertex variant; not tried.

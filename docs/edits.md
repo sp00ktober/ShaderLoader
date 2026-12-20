@@ -28,7 +28,7 @@ new EditSet("my.mod", "Game/Shader A", "Game/Shader B")       // one set may ser
   `"DIRECTIONAL"` also accepts those with more keywords, such as the instanced ones.
 - Inputs are found in the compiled code, so a prelude may declare its own too, in a cbuffer of its own name. Never outside
   a cbuffer: those land in `$Globals`, which is the game's.
-- A `SHADOWS_SCREEN` variant of an extra-light pass needs the pixel stage only, unless it reads an interpolant that only
+- A `SHADOWS_SCREEN` variant of an extra-light pass needs the pixel stage only, unless it reads a stage input that only
   Unity's own shadow vertex program writes. Details of Unity's side: `unity-shader-format.md`.
 
 ### Cache key
@@ -46,19 +46,19 @@ Values are scalars in static single assignment form, taken from the instruction 
   and absolute value are values of their own, so each can be found and replaced. A plain move is the same value.
 - `if`/`else` joins are `Select` values of the condition and both sides. The game's programs have no loops; a program with
   one throws.
-- Leaves: `Input` (a cbuffer member's component, by name), `Interpolant` (a stage input, by semantic), `Constant`.
+- Leaves: `Input` (a cbuffer member's component, by name), `StageInput` (a stage input, by semantic), `Constant`.
   A texture read is a value of its texture (by name) and its coordinates.
 - A `Value` here is one scalar or the 2-4 scalars of a vector, in order.
 
 ### Queries
 | Query | Result |
 |---|---|
-| `p.Interpolant(semantic)` | the stage input of that semantic, also one the game's code does not read, such as `SV_POSITION` |
+| `p.StageInput(semantic)` | the stage input of that semantic, also one the game's code does not read, such as `SV_POSITION` |
 | `p.Values(kind)` | every value of a kind |
 | `p.Dots(input)` | every dot product with `input` as one side: the result, `Other` (the other side without its sign) and `Sign` |
 | `p.Factors(input)` | every value multiplied by `input` |
 | `v.Leaves` | the names of all leaves the value depends on |
-| `v.IsInterpolant` | it is a stage input, at most moved or negated |
+| `v.IsStageInput` | it is a stage input, at most moved or negated |
 | `v.Uses` | the values computed directly from it; each `Use` is an operand, so one value used twice gives two |
 | `v.Chain(...)` | follows the only use, and stops before a value that is used more than once or (`throughConstantsOnly: true`) that takes anything but constants and the value itself |
 | `a.Joins(b)` | the first values that depend on both, with how they combine: `Scale` (multiply, divide) or `Mix` (anything else) |

@@ -82,7 +82,7 @@ internal static class Evaluator
             case ValueKind.Constant:
                 return Val.Bits(node.Bits);
             case ValueKind.Input:
-            case ValueKind.Interpolant:
+            case ValueKind.StageInput:
                 return Input(node.Name, node.Component == -1 && arguments.Length > 0 ? (int)arguments[0].AsBits : node.Component, seed);
             case ValueKind.Add:
                 return Val.Float(arguments[0].AsFloat + arguments[1].AsFloat);
