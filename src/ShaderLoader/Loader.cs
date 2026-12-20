@@ -3,8 +3,6 @@ using System.Collections;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
 using BepInEx;
 using UnityEngine;
 
@@ -24,15 +22,11 @@ internal static class Loader
             yield return game.Current;
     }
 
-    // Used when the loading could not be hooked: everything stays the game's own, on the next frame.
+    // Used when the loading could not be hooked: everything stays the game's own, on the next frame (after every Awake).
     public static IEnumerator GiveUp(string why)
     {
         yield return null;
-        foreach (var set in Shaders.Registry.Start())
-        {
-            foreach (string shader in set.Shaders)
-                Shaders.Set(shader, null, why);
-        }
+        Shaders.FillMissing(why);
         Shaders.RaiseReady();
     }
 
@@ -63,11 +57,10 @@ internal static class Loader
         string cacheDir = Path.Combine(Paths.CachePath, "shaderloader");
         if (sets.Sum(s => s.Shaders.Count) == 0)
         {
-            new BuildCache(cacheDir).Prune(new string[0]);
+            new BuildCache(cacheDir).Prune(Array.Empty<string>());
             yield break;
         }
         var clock = Stopwatch.StartNew();
-        long before = WorkingSetMb().Now;
         HlslCompiler compiler;
         try
         {
@@ -77,9 +70,7 @@ internal static class Loader
         catch (Exception e)
         {
             Plugin.Log.LogError("ShaderLoader has no compiler, the shaders stay the game's own: " + e.Message);
-            foreach (var set in sets)
-                foreach (string shader in set.Shaders)
-                    Shaders.Set(shader, null, "no compiler: " + e.Message);
+            Shaders.FillMissing("no compiler: " + e.Message);
             yield break;
         }
         int threads = Plugin.Threads.Value > 0 ? Plugin.Threads.Value : Math.Max(1, Math.Min(Environment.ProcessorCount - 1, 8));
@@ -89,23 +80,15 @@ internal static class Loader
         using (var run = new ShaderRun(sets, builder, compiler, cacheDir, threads, dump))
         {
             run.Start();
-            double loading = 0, setup = clock.Elapsed.TotalSeconds, first = -1;
-            int frames = 0;
             while (!run.IsFinished)
             {
                 var frame = Stopwatch.StartNew();
                 while (frame.Elapsed.TotalMilliseconds < FrameBudgetMs && run.TryTake(out var result))
-                {
                     Take(result);
-                    if (first < 0)
-                        first = clock.Elapsed.TotalSeconds;
-                }
-                loading += frame.Elapsed.TotalSeconds;
-                frames++;
                 screen.Show(0.99f * run.Taken / run.Total, $"ShaderLoader {run.Taken}/{run.Total}");
                 yield return null;
             }
-            Summary(run, compiler, threads, builder, clock.Elapsed.TotalSeconds, sets.Count, before, loading, frames, setup, first);
+            Summary(run, compiler, builder, clock.Elapsed.TotalSeconds, sets.Count);
         }
     }
 
@@ -146,76 +129,15 @@ internal static class Loader
         return text.Length > 600 ? text.Substring(0, 600) + "..." : text;
     }
 
-    private static void Summary(ShaderRun run, HlslCompiler compiler, int threads, ShaderBuilder builder, double seconds, int sets, long before, double loading, int frames, double setup, double first)
+    private static void Summary(ShaderRun run, HlslCompiler compiler, ShaderBuilder builder, double seconds, int sets)
     {
         string how = run.Built + run.Failed == 0 ? "the cache served all" : $"compiled with {compiler.ModulePath} {compiler.Version}";
         string pruned = run.Pruned > 0 ? $", {run.Pruned} stale cache files deleted" : "";
-        Plugin.Log.LogInfo($"ShaderLoader: {run.Total} shaders of {sets} sets in {seconds:F1} s: {run.Cached} cached, {run.Built} built, {run.Failed} stay the game's own{pruned}; {how}; {threads} threads; {loading:F1} s of it in AssetBundle loading on the main thread, {frames} frames; setup {setup:F1} s, first result at {first:F1} s");
+        Plugin.Log.LogInfo($"ShaderLoader: {run.Total} shaders of {sets} sets in {seconds:F1} s: {run.Cached} cached, {run.Built} built, {run.Failed} stay the game's own{pruned}; {how}");
         if (run.Built > 0)
         {
             var timings = builder.Timings;
-            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {timings.Seconds(BuildStep.Read):F1}, decompile {timings.Seconds(BuildStep.Decompile):F1}, edit {timings.Seconds(BuildStep.Edit):F1}, compile {timings.Seconds(BuildStep.Compile):F1}, bundle {timings.Seconds(BuildStep.Bundle):F1}; working set {before} MB before, peak {WorkingSetMb().Peak} MB");
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MemoryCounters
-    {
-        public uint Size, PageFaults;
-        public UIntPtr PeakWorkingSet, WorkingSet, PeakPagedPool, PagedPool, PeakNonPagedPool, NonPagedPool, Pagefile, PeakPagefile;
-    }
-
-    [DllImport("kernel32")]
-    private static extern bool K32GetProcessMemoryInfo(IntPtr process, out MemoryCounters counters, uint size);
-
-    [DllImport("kernel32")]
-    private static extern IntPtr GetCurrentProcess();
-
-    // The process's working set now and at its peak in MB (Process.PeakWorkingSet64 reads 0 under Wine's Mono), or 0.
-    private static (long Now, long Peak) WorkingSetMb()
-    {
-        try
-        {
-            return K32GetProcessMemoryInfo(GetCurrentProcess(), out var c, (uint)Marshal.SizeOf(typeof(MemoryCounters))) ? ((long)c.WorkingSet >> 20, (long)c.PeakWorkingSet >> 20) : (0, 0);
-        }
-        catch (Exception e)
-        {
-            Plugin.Log.LogWarning("no memory counters: " + e.Message);
-            return (0, 0);
-        }
-    }
-
-    // The game's loading screen, by reflection: its progress bar and its text. Anything that does not fit is left alone.
-    private sealed class LoadingScreen
-    {
-        private readonly object _screen;
-        private readonly FieldInfo _progress, _stateText;
-        private PropertyInfo _text;
-
-        public LoadingScreen(object screen)
-        {
-            _screen = screen;
-            var type = screen.GetType();
-            _progress = type.GetField("progress", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            _stateText = type.GetField("stateText", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        }
-
-        public void Show(float progress, string text)
-        {
-            try
-            {
-                _progress?.SetValue(_screen, progress);
-                object label = _stateText?.GetValue(_screen);
-                if (label != null)
-                {
-                    _text = _text ?? label.GetType().GetProperty("text");
-                    _text?.SetValue(label, text, null);
-                }
-            }
-            catch (Exception)
-            {
-                // the loading screen is cosmetic
-            }
+            Plugin.Log.LogDebug($"ShaderLoader: seconds summed over threads: read {timings.Seconds(BuildStep.Read):F1}, decompile {timings.Seconds(BuildStep.Decompile):F1}, edit {timings.Seconds(BuildStep.Edit):F1}, compile {timings.Seconds(BuildStep.Compile):F1}, bundle {timings.Seconds(BuildStep.Bundle):F1}");
         }
     }
 }
