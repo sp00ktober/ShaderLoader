@@ -12,7 +12,7 @@ public class RunTests
 
     private static byte[][] Bytes(Dictionary<string, ShaderResult> results) => Names.Select(n => results[Study.Name(n)].Bundle).ToArray();
 
-    private static string[] CacheFiles(RunFixture f) => Directory.Exists(f.Cache) ? Directory.GetFiles(f.Cache) : new string[0];
+    private static string[] CacheFiles(RunFixture f) => Directory.Exists(f.Cache) ? Directory.GetFiles(f.Cache) : Array.Empty<string>();
 
     // ---- Threads
 
@@ -183,7 +183,7 @@ public class RunTests
         {
             case "truncated": File.WriteAllBytes(path, file.Take(file.Length - 10).ToArray()); break;
             case "flipped": file[file.Length - 5] ^= 1; File.WriteAllBytes(path, file); break;
-            case "empty": File.WriteAllBytes(path, new byte[0]); break;
+            case "empty": File.WriteAllBytes(path, Array.Empty<byte>()); break;
             case "garbage": File.WriteAllBytes(path, Enumerable.Repeat((byte)7, file.Length).ToArray()); break;
             default: File.WriteAllBytes(path, file.Concat(new byte[] { 1 }).ToArray()); break;
         }
@@ -214,7 +214,7 @@ public class RunTests
         var broken = new EditSet("broken", Study.Name("InputsVec")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_NoSuchInput", "float4(0, 0, 0, 0)"));
         using var builder = RunFixture.Builder(f.Data);
         using var run = new ShaderRun(new[] { RunFixture.Tint("good", "InputsBase"), broken }, builder, new FakeCompiler(), f.Cache, 2, dump);
-        run.Results().ToList();
+        _ = run.Results().ToList();
         Assert.IsTrue(Directory.GetFiles(Path.Combine(dump, "ShaderLoader_Study_InputsBase"), "*.edited.hlsl").Length > 0);
         var vec = Path.Combine(dump, "ShaderLoader_Study_InputsVec");
         Assert.IsTrue(Directory.GetFiles(vec, "*.hlsl").Length > 0, "the decompile is there");

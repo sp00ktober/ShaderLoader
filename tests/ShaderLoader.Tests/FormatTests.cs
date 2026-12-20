@@ -1,4 +1,3 @@
-using ShaderLoader.Edits;
 
 namespace ShaderLoader.Tests;
 

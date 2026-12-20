@@ -24,7 +24,7 @@ public class VariantTests
     {
         var was = Study.Slots(before, stage, "FORWARDADD");
         var now = Study.Slots(built, stage, "FORWARDADD");
-        int source = was.ToList().FindIndex(s => s.StartsWith("[DIRECTIONAL] "));
+        int source = was.ToList().FindIndex(s => s.StartsWith("[DIRECTIONAL] ", StringComparison.Ordinal));
         CollectionAssert.AreEqual(was.Take(source + 1).ToArray(), now.Take(source + 1).ToArray());
         Assert.AreEqual(was[source], now[source + 1].Replace(" SHADOWS_SCREEN", ""), "the new slot is the source's with the keyword");
         StringAssert.StartsWith(now[source + 1], "[DIRECTIONAL SHADOWS_SCREEN] ");
@@ -49,8 +49,8 @@ public class VariantTests
     {
         var unity = Study.Unity["AddFull"];
         var built = Study.ShadersOf(Build("AddBase", "ms", false))["AddBase"];
-        string listed = Study.Slots(built, "ps", "FORWARDADD").Single(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] "));
-        Assert.AreEqual(listed.Substring(0, listed.IndexOf(" req")), Study.Slots(unity, "ps", "FORWARDADD").Single(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ")).Substring(0, listed.IndexOf(" req")));
+        string listed = Study.Slots(built, "ps", "FORWARDADD").Single(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ", StringComparison.Ordinal));
+        Assert.AreEqual(listed.Substring(0, listed.IndexOf(" req", StringComparison.Ordinal)), Study.Slots(unity, "ps", "FORWARDADD").Single(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ", StringComparison.Ordinal)).Substring(0, listed.IndexOf(" req", StringComparison.Ordinal)));
         Assert.AreEqual("SHADOWS_SCREEN", Study.KeywordNames(built)[11]);
         Assert.AreEqual("SHADOWS_SCREEN", Study.KeywordNames(unity)[11]);
     }
@@ -83,7 +83,7 @@ public class VariantTests
         var built = Study.ShadersOf(Build("AddOnlyBase", "ms", false))["AddOnlyBase"];
         CollectionAssert.AreEqual(Study.KeywordNames(before).Append("SHADOWS_SCREEN").ToArray(), Study.KeywordNames(built));
         Assert.AreEqual(Study.KeywordNames(built).Length, built["m_ParsedForm"]["m_KeywordFlags.Array"].AsByteArray.Length);
-        Assert.IsTrue(Study.Slots(built, "ps", "FORWARDADD").Any(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ")));
+        Assert.IsTrue(Study.Slots(built, "ps", "FORWARDADD").Any(s => s.StartsWith("[DIRECTIONAL SHADOWS_SCREEN] ", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -94,7 +94,7 @@ public class VariantTests
             new EditedProgram(p.Program, "AddShadowsPs", "SHADOWS_SCREEN"),
             new EditedProgram(p.Program, "AddShadowsPs", "SHADOWS_SOFT"),
         }), "ms"))["AddBase"];
-        var slots = Study.Slots(built, "ps", "FORWARDADD").Select(s => s.Substring(0, s.IndexOf(" req"))).ToList();
+        var slots = Study.Slots(built, "ps", "FORWARDADD").Select(s => s.Substring(0, s.IndexOf(" req", StringComparison.Ordinal))).ToList();
         int source = slots.IndexOf("[DIRECTIONAL]");
         CollectionAssert.AreEqual(new[] { "[DIRECTIONAL]", "[DIRECTIONAL SHADOWS_SOFT]", "[DIRECTIONAL SHADOWS_SCREEN]" }, slots.Skip(source).Take(3).ToArray());
         Assert.AreEqual(Study.Slots(Study.Unity["AddBase"], "ps", "FORWARDADD").Length + 2, slots.Count);

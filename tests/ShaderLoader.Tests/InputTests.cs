@@ -13,7 +13,7 @@ public class InputTests
     private static byte[] Build(string fixture, string compiler) =>
         Study.Build(Base, programs => programs.Where(p => p.Program.Stage == "ps").Select(p => new EditedProgram(p.Program, fixture)), compiler);
 
-    private static string[] Layout(byte[] bundle, string shader) 
+    private static string[] Layout(byte[] bundle, string shader)
     {
         var field = Study.ShadersOf(bundle)[shader];
         return ShaderLoader.Tests.Layout.Of(field, Study.Program(field, "ps"));
@@ -47,23 +47,16 @@ public class InputKindTests
     private static byte[] Build(string shader, Func<ShaderProgram, bool> pick, string fixture, string compiler) =>
         Study.Build(shader, programs => programs.Where(p => pick(p.Program)).Select(p => new EditedProgram(p.Program, fixture)), compiler);
 
+    // InputsKw has every kind of input in one program, InputsKw2 textures of every kind and buffers.
     [TestMethod]
-    [DataRow("ms")]
-    [DataRow("wine")]
-    public void AllKindsInOneProgramMatchUnity(string compiler)
+    [DataRow("InputsKw", "ms")]
+    [DataRow("InputsKw", "wine")]
+    [DataRow("InputsKw2", "ms")]
+    [DataRow("InputsKw2", "wine")]
+    public void InputsOfEveryKindMatchUnity(string shader, string compiler)
     {
-        var built = Study.ShadersOf(Build("InputsKw", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw", compiler))["InputsKw"];
-        var unity = Study.Unity["InputsKw"];
-        CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
-    }
-
-    [TestMethod]
-    [DataRow("ms")]
-    [DataRow("wine")]
-    public void TexturesOfEveryKindAndBuffersMatchUnity(string compiler)
-    {
-        var built = Study.ShadersOf(Build("InputsKw2", p => p.Stage == "ps" && p.Keywords.Length == 0, "InputsKw2", compiler))["InputsKw2"];
-        var unity = Study.Unity["InputsKw2"];
+        var built = Study.ShadersOf(Build(shader, p => p.Stage == "ps" && p.Keywords.Length == 0, shader, compiler))[shader];
+        var unity = Study.Unity[shader];
         CollectionAssert.AreEqual(Layout.Of(unity, Study.Program(unity, "ps", "", "STUDY_KW")), Layout.Of(built, Study.Program(built, "ps")));
     }
 

@@ -2,7 +2,6 @@ using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
-using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
 
 namespace ShaderLoader.Decompile;
 
@@ -12,7 +11,6 @@ namespace ShaderLoader.Decompile;
 public partial class DxbcToHlsl
 {
     // Bits of the global flags.
-    private const int RefactoringAllowed = 1;
     private const int EarlyDepthStencil = 4;
 
     private readonly DirectXCompiledShader _shader;

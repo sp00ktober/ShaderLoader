@@ -35,7 +35,7 @@ public class ProgramTests
         CollectionAssert.AreEqual(baseWas.Dxbc, baseNow.Dxbc);
         CollectionAssert.AreEqual(Study.Dxbc("AddShadowsPs.ms"), addNow.Dxbc);
         CollectionAssert.AreEqual(Layout.Of(before, baseWas), Layout.Of(built, baseNow));
-        Assert.IsTrue(Layout.Of(built, addNow).Any(l => l.StartsWith("texture _ShadowMapTexture @1 sampler -1 ms False dim 2")));
+        Assert.IsTrue(Layout.Of(built, addNow).Any(l => l.StartsWith("texture _ShadowMapTexture @1 sampler -1 ms False dim 2", StringComparison.Ordinal)));
         Assert.IsFalse(Layout.Of(built, baseNow).Any(l => l.Contains("_ShadowMapTexture")));
     }
 
@@ -47,7 +47,7 @@ public class ProgramTests
         var variant = Add(built, "DIRECTIONAL", "SHADOWS_SCREEN");
         CollectionAssert.AreEqual(Study.Dxbc("AddShadowsPs.wine"), variant.Dxbc);
         Assert.AreNotEqual(source.ParamBlob, variant.ParamBlob);
-        Assert.IsTrue(Layout.Of(built, variant).Any(l => l.StartsWith("texture _ShadowMapTexture @1 sampler -1 ms False dim 2")));
+        Assert.IsTrue(Layout.Of(built, variant).Any(l => l.StartsWith("texture _ShadowMapTexture @1 sampler -1 ms False dim 2", StringComparison.Ordinal)));
         Assert.IsFalse(Layout.Of(built, source).Any(l => l.Contains("_ShadowMapTexture")));
         CollectionAssert.AreEqual(Layout.Of(built, source).Where(l => !l.Contains("_ShadowMapTexture")).ToArray(),
             Layout.Of(built, variant).Where(l => !l.Contains("_ShadowMapTexture")).ToArray());
