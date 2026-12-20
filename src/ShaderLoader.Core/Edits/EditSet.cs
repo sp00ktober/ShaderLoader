@@ -133,6 +133,23 @@ public sealed class EditSet : IShaderEdits
         }
     }
 
+    // Whatever an edit throws, the caller gets an EditException that names the program (as the dump and the log need).
+    private static void RunEdit(Step step, Program program)
+    {
+        try
+        {
+            step.Edit(program);
+        }
+        catch (EditException)
+        {
+            throw;
+        }
+        catch (Exception inner)
+        {
+            throw new EditException($"{program.Describe}: {inner.Message}", inner);
+        }
+    }
+
     public IEnumerable<EditedProgram> Apply(IReadOnlyList<SourceProgram> programs)
     {
         string shader = programs.Select(p => p.Shader).FirstOrDefault(s => s.Length > 0) ?? string.Join(" ", Shaders);
@@ -156,7 +173,7 @@ public sealed class EditSet : IShaderEdits
             Program program = Program.Create(infos[i], programs[i], new EditPlan(_additions));
             foreach (Step step in edits)
             {
-                step.Edit(program);
+                RunEdit(step, program);
             }
             if (edits.Count > 0)
             {
@@ -165,7 +182,7 @@ public sealed class EditSet : IShaderEdits
             foreach (Step step in variants)
             {
                 Program clone = program.Clone();
-                step.Edit(clone);
+                RunEdit(step, clone);
                 result.Add(new EditedProgram(programs[i].Program, clone.Write(), step.Keywords));
             }
         }
