@@ -77,58 +77,58 @@ public sealed class EditSet : IShaderEdits
     public byte[] Fingerprint()
     {
         using (var stream = new MemoryStream())
-        using (var w = new BinaryWriter(stream))
+        using (var writer = new BinaryWriter(stream))
         {
-            w.Write(Id);
-            w.Write(Shaders.Count);
+            writer.Write(Id);
+            writer.Write(Shaders.Count);
             foreach (string shader in Shaders)
-                w.Write(shader);
-            w.Write(_additions.Prelude.Count);
+                writer.Write(shader);
+            writer.Write(_additions.Prelude.Count);
             foreach (string prelude in _additions.Prelude)
-                w.Write(prelude);
-            w.Write(_additions.Inputs.Count);
+                writer.Write(prelude);
+            writer.Write(_additions.Inputs.Count);
             foreach (var (type, name, count) in _additions.Inputs)
             {
-                w.Write(type);
-                w.Write(name);
-                w.Write(count);
+                writer.Write(type);
+                writer.Write(name);
+                writer.Write(count);
             }
-            w.Write(_additions.Textures.Count);
+            writer.Write(_additions.Textures.Count);
             foreach (var (type, name) in _additions.Textures)
             {
-                w.Write(type);
-                w.Write(name);
+                writer.Write(type);
+                writer.Write(name);
             }
-            w.Write(_tags.Count);
+            writer.Write(_tags.Count);
             foreach (var (name, value) in _tags)
             {
-                w.Write(name);
-                w.Write(value);
+                writer.Write(name);
+                writer.Write(value);
             }
-            w.Write(_steps.Count);
+            writer.Write(_steps.Count);
             foreach (Step step in _steps)
             {
-                w.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
-                Write(w, step.Filter);
-                Write(w, step.Edit);
+                writer.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
+                WriteDelegate(writer, step.Filter);
+                WriteDelegate(writer, step.Edit);
             }
-            w.Flush();
+            writer.Flush();
             return stream.ToArray();
         }
     }
 
-    private static void Write(BinaryWriter w, Delegate d)
+    private static void WriteDelegate(BinaryWriter writer, Delegate edit)
     {
-        var method = d.Method;
-        w.Write(method.Module.ModuleVersionId.ToByteArray());
-        w.Write(method.MetadataToken);
-        for (Type type = d.Target?.GetType(); type != null && type != typeof(object); type = type.BaseType)
+        var method = edit.Method;
+        writer.Write(method.Module.ModuleVersionId.ToByteArray());
+        writer.Write(method.MetadataToken);
+        for (Type type = edit.Target?.GetType(); type != null && type != typeof(object); type = type.BaseType)
         {
             foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).OrderBy(f => f.Name, StringComparer.Ordinal))
             {
-                object value = field.GetValue(d.Target);
-                w.Write(field.Name);
-                w.Write(value is string || value is Enum || (value != null && value.GetType().IsPrimitive) ? Convert.ToString(value, CultureInfo.InvariantCulture) : "");
+                object value = field.GetValue(edit.Target);
+                writer.Write(field.Name);
+                writer.Write(value is string || value is Enum || (value != null && value.GetType().IsPrimitive) ? Convert.ToString(value, CultureInfo.InvariantCulture) : "");
             }
         }
     }
@@ -147,26 +147,26 @@ public sealed class EditSet : IShaderEdits
         var result = new List<EditedProgram>();
         for (int i = 0; i < programs.Count; i++)
         {
-            var edits = _steps.Where(s => s.Keywords == null && s.Filter(infos[i])).ToList();
-            var variants = _steps.Where(s => s.Keywords != null && s.Filter(infos[i])).ToList();
+            var edits = _steps.Where(step => step.Keywords == null && step.Filter(infos[i])).ToList();
+            var variants = _steps.Where(step => step.Keywords != null && step.Filter(infos[i])).ToList();
             if (edits.Count + variants.Count == 0)
             {
                 continue;
             }
             Program program = Program.Create(infos[i], programs[i], new EditPlan(_additions));
-            foreach (Step s in edits)
+            foreach (Step step in edits)
             {
-                s.Edit(program);
+                step.Edit(program);
             }
             if (edits.Count > 0)
             {
                 result.Add(new EditedProgram(programs[i].Program, program.Write()));
             }
-            foreach (Step s in variants)
+            foreach (Step step in variants)
             {
                 Program clone = program.Clone();
-                s.Edit(clone);
-                result.Add(new EditedProgram(programs[i].Program, clone.Write(), s.Keywords));
+                step.Edit(clone);
+                result.Add(new EditedProgram(programs[i].Program, clone.Write(), step.Keywords));
             }
         }
         return result;

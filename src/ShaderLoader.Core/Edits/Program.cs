@@ -133,13 +133,13 @@ public sealed class Program : ProgramInfo
     public Found<DotMatch> Dots(string input)
     {
         var found = new List<DotMatch>();
-        foreach (Node d in Graph.Nodes.Where(n => n.Kind == ValueKind.Dot))
+        foreach (Node dot in Graph.Nodes.Where(n => n.Kind == ValueKind.Dot))
         {
-            Node[] a = d.Args.Take(d.FirstSideCount).ToArray(), b = d.Args.Skip(d.FirstSideCount).ToArray();
-            Node[] other = a.All(n => IsInput(n, input)) ? b : b.All(n => IsInput(n, input)) ? a : null;
+            Node[] firstSide = dot.Args.Take(dot.FirstSideCount).ToArray(), secondSide = dot.Args.Skip(dot.FirstSideCount).ToArray();
+            Node[] other = firstSide.All(n => IsInput(n, input)) ? secondSide : secondSide.All(n => IsInput(n, input)) ? firstSide : null;
             if (other != null)
             {
-                found.Add(new DotMatch(this, d, StoredOf(d), other));
+                found.Add(new DotMatch(this, dot, StoredOf(dot), other));
             }
         }
         return new Found<DotMatch>(this, $"Dots(\"{input}\")", found);
@@ -149,32 +149,32 @@ public sealed class Program : ProgramInfo
     public Found<Value> Factors(string input)
     {
         var found = new List<Node>();
-        foreach (Node m in Graph.Nodes.Where(n => n.Kind == ValueKind.Mul && n.Args.Length == 2))
+        foreach (Node product in Graph.Nodes.Where(n => n.Kind == ValueKind.Mul && n.Args.Length == 2))
         {
             for (int i = 0; i < 2; i++)
             {
-                Node arg = m.Args[i].Kind == ValueKind.Neg ? m.Args[i].Args[0] : m.Args[i];
-                if (IsInput(arg, input) && !found.Contains(m.Args[1 - i]))
+                Node factor = product.Args[i].Kind == ValueKind.Neg ? product.Args[i].Args[0] : product.Args[i];
+                if (IsInput(factor, input) && !found.Contains(product.Args[1 - i]))
                 {
-                    found.Add(m.Args[1 - i]);
+                    found.Add(product.Args[1 - i]);
                 }
             }
         }
         return new Found<Value>(this, $"Factors(\"{input}\")", found.Select(n => ValueOf(n)));
     }
 
-    private bool IsInput(Node n, string name) => n.Kind == ValueKind.Input && n.Name == name && IsLive(n);
+    private bool IsInput(Node node, string name) => node.Kind == ValueKind.Input && node.Name == name && IsLive(node);
 
     // The value an instruction stores of a dot: after its sign and saturation.
     private static Node StoredOf(Node dot)
     {
-        Node n = dot;
-        while (n.Uses.Count == 1 && n.Uses[0].To != null && n.Uses[0].Site.Kind == SiteKind.Inner
-            && (n.Uses[0].To.Kind == ValueKind.Neg || n.Uses[0].To.Kind == ValueKind.Saturate))
+        Node stored = dot;
+        while (stored.Uses.Count == 1 && stored.Uses[0].To != null && stored.Uses[0].Site.Kind == SiteKind.Inner
+            && (stored.Uses[0].To.Kind == ValueKind.Neg || stored.Uses[0].To.Kind == ValueKind.Saturate))
         {
-            n = n.Uses[0].To;
+            stored = stored.Uses[0].To;
         }
-        return n;
+        return stored;
     }
 
     internal IReadOnlyList<string> LeavesOf(IEnumerable<Node> nodes)
@@ -257,16 +257,16 @@ public sealed class Program : ProgramInfo
         int outputs = 0, discards = 0;
         while (stack.Count > 0)
         {
-            Node n = stack.Pop();
-            foreach (Edge e in n.Uses)
+            Node node = stack.Pop();
+            foreach (Edge edge in node.Uses)
             {
-                if (Plan.IsReplaced(e))
+                if (Plan.IsReplaced(edge))
                 {
                     continue;
                 }
-                if (e.To == null)
+                if (edge.To == null)
                 {
-                    if (e.Sink == SinkKind.Discard)
+                    if (edge.Sink == SinkKind.Discard)
                     {
                         discards++;
                     }
@@ -275,9 +275,9 @@ public sealed class Program : ProgramInfo
                         outputs++;
                     }
                 }
-                else if (!Plan.IsReplaced(e.To) && seen.Add(e.To))
+                else if (!Plan.IsReplaced(edge.To) && seen.Add(edge.To))
                 {
-                    stack.Push(e.To);
+                    stack.Push(edge.To);
                 }
             }
         }

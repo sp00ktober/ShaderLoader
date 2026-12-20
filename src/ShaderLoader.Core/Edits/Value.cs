@@ -119,18 +119,18 @@ public sealed class Value
     public Value Chain(bool constants = false)
     {
         Program.RequireScalar(this, "Chain");
-        Node n = Nodes[0];
-        while (n.Uses.Count == 1 && n.Uses[0].To != null)
+        Node node = Nodes[0];
+        while (node.Uses.Count == 1 && node.Uses[0].To != null)
         {
-            Node user = n.Uses[0].To;
-            Node current = n;
+            Node user = node.Uses[0].To;
+            Node current = node;
             if (constants && !user.Args.All(a => a == current || a.Kind == ValueKind.Constant))
             {
                 break;
             }
-            n = user;
+            node = user;
         }
-        return Program.ValueOf(n);
+        return Program.ValueOf(node);
     }
 
     public Found<Join> Joins(string input) => Program.Joins(Nodes, Program.LeavesNamed(input), $"Joins(\"{input}\")");
