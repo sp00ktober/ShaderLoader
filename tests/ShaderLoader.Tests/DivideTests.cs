@@ -11,7 +11,7 @@ public partial class DivideTests
     [TestMethod]
     public Task QuotientAndRemainder()
     {
-        var dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", "Divide.dxbc"));
+        var dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", "Divide.ms.dxbc"));
         var hlsl = new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(dxbc)), new ParamsBlob().Build()).Write();
         return Verify(hlsl, "txt");
     }

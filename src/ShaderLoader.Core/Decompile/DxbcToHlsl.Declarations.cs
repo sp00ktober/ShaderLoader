@@ -51,7 +51,7 @@ public partial class DxbcToHlsl
                     AddResource(instruction, ResourceDimension.structured_buffer).Stride = instruction.declData!.structuredStride;
                     break;
                 case Opcode.dcl_resource_raw:
-                    AddResource(instruction, ResourceDimension.raw_buffer);
+                    AddResource(instruction, ResourceDimension.raw_buffer, (int)instruction.tokens[2]); // the parser reads no operand
                     break;
                 case Opcode.dcl_input_ps:
                 case Opcode.dcl_input_ps_siv:
@@ -72,9 +72,9 @@ public partial class DxbcToHlsl
         }
     }
 
-    private BoundResource AddResource(SHDRInstruction declaration, ResourceDimension dimension)
+    private BoundResource AddResource(SHDRInstruction declaration, ResourceDimension dimension, int? rawSlot = null)
     {
-        int slot = declaration.declData!.operands[0].arraySizes[0];
+        int slot = rawSlot ?? declaration.declData!.operands[0].arraySizes[0];
         return _resources[slot] = new BoundResource { Slot = slot, Name = ResourceName(slot), Dimension = dimension };
     }
 
