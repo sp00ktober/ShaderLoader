@@ -408,37 +408,37 @@ void Suns() {
                 colors[i].Replace(colors[i].Uses.Exactly(1).ToList(), $"Color({i})");
             up.Replace(up.Uses.ToList(), "Night({0})");
             p.Entry("Suns();");
-            p.Covers("_SunDir", "_SunColor");
+            p.RequireCovered("_SunDir", "_SunColor");
         });
         return Snapshot(set.Apply(new[] { Source("Suns", Suns()) }).Single().Hlsl);
     }
 
-    // ---- Covers
+    // ---- RequireCovered
 
     [TestMethod]
-    public void CoversNeedsEveryPathReplaced()
+    public void RequireCoveredNeedsEveryPathReplaced()
     {
-        var e = Throws("Light", Light(), p => p.Covers("_LightDir"));
-        StringAssert.Contains(e.Message, "Covers(\"_LightDir\")");
+        var e = Throws("Light", Light(), p => p.RequireCovered("_LightDir"));
+        StringAssert.Contains(e.Message, "RequireCovered(\"_LightDir\")");
         Edited("Light", Light(), p =>
         {
             foreach (var d in p.Dots("_LightDir"))
             {
                 d.Replace("{0}");
             }
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
         Throws("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir");
             dots[0].Replace("{0}");
             dots[1].Replace("{0}");
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
     }
 
     [TestMethod]
-    public void CoversCountsAReplacedUse()
+    public void RequireCoveredCountsAReplacedUse()
     {
         Edited("Light", Light(), p =>
         {
@@ -449,7 +449,7 @@ void Suns() {
                 d.Replace("{0}");
             }
             lit.Replace(lit.Uses, "{0}");
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
     }
 

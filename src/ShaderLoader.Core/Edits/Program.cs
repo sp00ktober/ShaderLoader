@@ -249,7 +249,7 @@ public sealed class Program : ProgramInfo
     public void Entry(string hlsl) => Plan.SetEntry(hlsl);
 
     // Throws unless every path from these inputs to an output or a discard passes a replaced value.
-    public void Covers(params string[] inputs)
+    public void RequireCovered(params string[] inputs)
     {
         var seeds = inputs.SelectMany(LeavesNamed).Where(n => !Plan.IsReplaced(n)).ToList();
         var seen = new HashSet<Node>(seeds);
@@ -283,7 +283,7 @@ public sealed class Program : ProgramInfo
         }
         if (outputs + discards > 0)
         {
-            throw Fail($"Covers({string.Join(", ", inputs.Select(i => "\"" + i + "\""))}): {outputs} output components and {discards} discards still depend on them without a replaced value");
+            throw Fail($"RequireCovered({string.Join(", ", inputs.Select(i => "\"" + i + "\""))}): {outputs} output components and {discards} discards still depend on them without a replaced value");
         }
     }
 }

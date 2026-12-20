@@ -79,13 +79,13 @@ Values are scalars in static single assignment form, taken from the instruction 
 | `v.Replace(uses, expr, args...)` | the same, for these uses only |
 | `dot.Replace(...)` | the unsigned dot is replaced; the sign is applied after it |
 | `p.Entry(hlsl)` | the statement `main()` runs instead of `run();` |
-| `p.Covers(inputs...)` | throws unless every path from these inputs to an output or a discard passes a replaced value |
+| `p.RequireCovered(inputs...)` | throws unless every path from these inputs to an output or a discard passes a replaced value |
 
 - An arg must be computed on every path before the place that uses it, and be stored by the game (a product inside a `mad`
   is not). Only floats can be replaced. Otherwise the call throws.
 - A single use can't be replaced at an `if`/`else` join, in an index, or where several values share one read, such as
   texture coordinates: replace the value.
-- `Covers` counts replaced values only, not `ReplaceInput` and `Zero`.
+- `RequireCovered` counts replaced values only, not `ReplaceInput` and `Zero`.
 
 ## Several suns in one pass
 `run()` may be called more than once, so a loop over suns needs nothing special. The prelude makes the sun's inputs statics
@@ -95,7 +95,7 @@ static bool gather; static float weight, lit;
 float Lit(float x) { if (gather) { lit += weight * x; return x; } return lit; }
 void Suns() { gather = true; [unroll] for (int k = 0; k < 4; k++) { sunDir = ...; weight = ...; run(); } gather = false; run(); }
 ```
-The compiler drops what a call does not need. `p.Covers("_SunDir")` proves that the last call depends on collected values only.
+The compiler drops what a call does not need. `p.RequireCovered("_SunDir")` proves that the last call depends on collected values only.
 
 Cost against a hand-written loop, measured on the atmosphere filling the screen (2026-12-16, one Mac, Microsoft's
 compiler): 0.10 ms more per frame with one sun, the same with four; two and three were not measured. The unrolled loop was
