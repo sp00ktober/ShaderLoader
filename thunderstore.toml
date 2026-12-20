@@ -1,0 +1,38 @@
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+namespace = "sp00ktober"
+name = "ShaderLoader"
+description = "Library for Dyson Sphere Program mods that change the game's shaders: builds the edited shaders from your own game files, ships no shader code."
+websiteUrl = "https://github.com/sp00ktober/ShaderLoader"
+containsNsfwContent = false
+
+[package.dependencies]
+xiaoye97-BepInEx = "5.4.17"
+
+[build]
+icon = "./icon.png"
+readme = "./README.md"
+outdir = "./dist/package"
+
+[[build.copy]]
+source = "./dist/ShaderLoader"
+target = "./plugins"
+
+[[build.copy]]
+source = "./LICENSE"
+target = "./"
+
+[[build.copy]]
+source = "./THIRD-PARTY.md"
+target = "./"
+
+[[build.copy]]
+source = "./CHANGELOG.md"
+target = "./"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = ["dyson-sphere-program"]
+categories = ["libraries"]
