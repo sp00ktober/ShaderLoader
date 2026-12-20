@@ -8,7 +8,7 @@ How a mod describes its changes to a game shader.
 - An edit is C# code that gets a `Program`, finds places by what the code reads and where values go, and replaces them.
   It never names registers, instruction numbers or the game's constants.
 - The mod's own HLSL (the prelude) holds the functions the replacements call.
-- Any failed lookup, count or coverage check throws `EditException`. The shader then stays the game's own.
+- Any failed lookup, count or coverage check throws `EditException`. The shader then stays the game's own. An edit's own check throws `p.Fail(message)`, which names the program in the message.
 
 ## Edit set
 ```csharp

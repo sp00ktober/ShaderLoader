@@ -32,7 +32,7 @@ public class ProgramInfo
         && keywords.All(k => Keywords.Contains(k, StringComparer.OrdinalIgnoreCase));
 
     // Names the program in an error message.
-    public string Describe => $"shader '{Shader}', pass {PassIndex} '{PassName}' ({LightMode}), {(Stage == Stage.Pixel ? "pixel" : "vertex")}, keywords [{string.Join(" ", Keywords)}]";
+    internal string Description => $"shader '{Shader}', pass {PassIndex} '{PassName}' ({LightMode}), {(Stage == Stage.Pixel ? "pixel" : "vertex")}, keywords [{string.Join(" ", Keywords)}]";
 }
 
 // One program of a game shader as a graph of scalar values: what an edit queries and replaces.
@@ -62,7 +62,7 @@ public sealed class Program : ProgramInfo
         }
         catch (NotSupportedException e)
         {
-            throw new EditException($"{info.Describe}: no graph: {e.Message}");
+            throw new EditException($"{info.Description}: no graph: {e.Message}");
         }
         return new Program(info, source.Program, graph, source.Code, plan);
     }
@@ -70,7 +70,8 @@ public sealed class Program : ProgramInfo
     // A copy with the same edits so far, to edit further.
     internal Program Clone() => new Program(this, Source, Graph, Code, Plan.Clone());
 
-    internal EditException Fail(string message) => new EditException($"{Describe}: {message}");
+    // The exception to throw for an edit that does not fit: the message says which program it was.
+    public EditException Fail(string message) => new EditException($"{Description}: {message}");
 
     // The HLSL of the program with its edits.
     internal string Write()

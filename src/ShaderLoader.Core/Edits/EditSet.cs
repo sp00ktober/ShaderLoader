@@ -129,7 +129,7 @@ public sealed class EditSet : IShaderEdits
         }
         catch (Exception inner)
         {
-            throw new EditException($"{program.Describe}: {inner.Message}", inner);
+            throw new EditException($"{program.Description}: {inner.Message}", inner);
         }
     }
 
