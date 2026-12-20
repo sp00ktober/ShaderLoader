@@ -14,6 +14,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ShaderLoader.Cli" />
     <InternalsVisibleTo Include="ShaderLoader.Proof" />
+    <InternalsVisibleTo Include="ShaderLoader" />
+    <InternalsVisibleTo Include="ShaderLoader.Tests" />
+    <InternalsVisibleTo Include="Compile" />
     <PackageReference Include="AssetsTools.NET" Version="3.0.6" />
     <PackageReference Include="AssetRipper.Primitives" Version="2.1.1" />
     <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />

@@ -9,8 +9,8 @@ namespace ShaderLoader;
 // holds for a known DLL name even when given a path.
 public sealed class HlslCompiler : IHlslCompiler, IDisposable
 {
-    public const uint OptimizationLevel3 = 1 << 15;
-    public const uint IeeeStrictness = 1 << 13;
+    internal const uint OptimizationLevel3 = 1 << 15;
+    internal const uint IeeeStrictness = 1 << 13;
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate int D3DCompile(byte[] sourceBytes, UIntPtr size, [MarshalAs(UnmanagedType.LPStr)] string name, IntPtr defines,
@@ -51,10 +51,10 @@ public sealed class HlslCompiler : IHlslCompiler, IDisposable
     private string _path, _identity;
 
     // The file the module was loaded from (what a name resolved to), or the name when the system gives none.
-    public string ModulePath => _path ??= ResolvePath();
+    internal string ModulePath => _path ??= ResolvePath();
 
     // The file's version, e.g. 10.0.19041.1, or "" when it has none.
-    public string Version
+    internal string Version
     {
         get
         {

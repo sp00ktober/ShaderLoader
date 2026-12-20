@@ -7,7 +7,7 @@ using USCSandbox.Processor;
 namespace ShaderLoader.Decompile;
 
 // A D3D11 program of a game shader as compilable HLSL (DxbcToHlsl) with a header naming its pass, keywords and DXBC hash.
-public static class VariantWriter
+internal static class VariantWriter
 {
     // The program's decompiler, ready to write.
     public static DxbcToHlsl OpenProgram(ShaderProgram program, Func<int, byte[]> readEntry, UnityVersion version)

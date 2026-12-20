@@ -1,11 +1,11 @@
 namespace ShaderLoader;
 
-public enum BindingKind { Texture, ConstantBuffer, Buffer, Uav, Sampler }
+internal enum BindingKind { Texture, ConstantBuffer, Buffer, Uav, Sampler }
 
 // A parameter blob entry of Unity 2022.3's shader blob, read and written back byte for byte: the constant buffers a
 // program uses with the members that are not in its pass's common parameters, and the bindings (textures, constant
 // buffers, buffers, UAVs, samplers) by register. Docs: docs/unity-shader-format.md.
-public sealed class ParamBlob
+internal sealed class ParamBlob
 {
     public sealed class Member
     {

@@ -27,7 +27,7 @@ public sealed class ShaderBuilder : IDisposable
     private string _templateHash;
     private readonly List<AssetsFileExternal> _templateExternals;
 
-    public BuildTimings Timings { get; } = new BuildTimings();
+    internal BuildTimings Timings { get; } = new BuildTimings();
 
     // dataDir: the game's <Name>_Data; template: a bundle with one shader, built by the game's Unity version.
     public ShaderBuilder(string dataDir, byte[] template)
@@ -42,7 +42,7 @@ public sealed class ShaderBuilder : IDisposable
     }
 
     // The game's data files (name, size, time) the shaders are read from, without opening them: what the result depends on.
-    public string DataFingerprint()
+    internal string DataFingerprint()
     {
         var text = new StringBuilder();
         foreach (var path in Directory.GetFiles(_dataDir, "*.assets").OrderBy(p => p, StringComparer.Ordinal))
@@ -54,7 +54,7 @@ public sealed class ShaderBuilder : IDisposable
     }
 
     // A hash of the template bundle.
-    public string TemplateHash => _templateHash ??= Hashing.Hex(Hashing.Sha256(_templateBytes));
+    internal string TemplateHash => _templateHash ??= Hashing.Hex(Hashing.Sha256(_templateBytes));
 
     private Dictionary<string, (AssetsFileInstance File, AssetFileInfo Info)> ShadersByName()
     {
@@ -72,10 +72,10 @@ public sealed class ShaderBuilder : IDisposable
     }
 
     // The names of all shaders in the data files.
-    public IEnumerable<string> Names() => ShadersByName().Keys.OrderBy(n => n, StringComparer.Ordinal);
+    internal IEnumerable<string> Names() => ShadersByName().Keys.OrderBy(n => n, StringComparer.Ordinal);
 
     // The game shader named name: its file and serialized fields.
-    public (AssetsFileInstance File, AssetTypeValueField Shader) Read(string name)
+    internal (AssetsFileInstance File, AssetTypeValueField Shader) Read(string name)
     {
         lock (_gate)
         {
@@ -92,7 +92,7 @@ public sealed class ShaderBuilder : IDisposable
         _shaderType.MakeValue(file.file.Reader, info.GetAbsoluteByteOffset(file.file));
 
     // The game's Unity version without its trailing build, e.g. 2022.3.62f3.
-    public static UnityVersion VersionOf(AssetsFileInstance file) =>
+    internal static UnityVersion VersionOf(AssetsFileInstance file) =>
         UnityVersion.Parse(Regex.Match(file.file.Metadata.UnityVersion, @"^\d+\.\d+\.\d+[a-z]+\d+").Value);
 
     private Dictionary<int, string> Decompile(string name, AssetsFileInstance file, AssetTypeValueField shader, ShaderBlob blob)
@@ -104,7 +104,7 @@ public sealed class ShaderBuilder : IDisposable
     }
 
     // Writes the shader's programs to dir (VariantFiles); returns the rows.
-    public List<VariantRow> Dump(string name, string dir)
+    internal List<VariantRow> Dump(string name, string dir)
     {
         var (file, shader) = Read(name);
         return VariantFiles.Write(shader, new ShaderBlob(shader), VersionOf(file), dir);
@@ -119,7 +119,7 @@ public sealed class ShaderBuilder : IDisposable
         Build(name, p => Compile(name, compiler, p), edits);
 
     // The same, with compile turning an edited program's HLSL into DXBC.
-    public byte[] Build(string name, Func<EditedProgram, byte[]> compile, IShaderEdits edits = null)
+    internal byte[] Build(string name, Func<EditedProgram, byte[]> compile, IShaderEdits edits = null)
     {
         var (file, shader) = Read(name);
         var blob = new ShaderBlob(shader);

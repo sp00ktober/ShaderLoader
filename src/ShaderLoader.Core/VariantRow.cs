@@ -4,7 +4,7 @@ namespace ShaderLoader;
 
 // A row of variants.tsv, which a dump or an edit run writes beside the programs' files: where the program is in its
 // shader, its compile target, and whether it converted ("ok") or why not.
-public sealed class VariantRow
+internal sealed class VariantRow
 {
     public const string Header = "blob\tsubshader\tpass\tpass_name\tlight_mode\tstage\ttarget\tstrict\tkeywords\ttiers\tdxbc\tstatus";
 

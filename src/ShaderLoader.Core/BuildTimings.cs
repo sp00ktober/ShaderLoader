@@ -1,10 +1,10 @@
 namespace ShaderLoader;
 
 // The steps of building a shader, as they are timed.
-public enum BuildStep { Read, Decompile, Edit, Compile, Bundle }
+internal enum BuildStep { Read, Decompile, Edit, Compile, Bundle }
 
 // How long each step took for each shader. Safe to share between threads.
-public sealed class BuildTimings
+internal sealed class BuildTimings
 {
     private readonly object _gate = new object();
     private readonly List<(string Shader, BuildStep Step, double Milliseconds)> _entries = new List<(string, BuildStep, double)>();

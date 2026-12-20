@@ -3,7 +3,7 @@ using System.Text;
 namespace ShaderLoader;
 
 // What a DXBC container says about its program: compile target, strictness, hash.
-public static class Bytecode
+internal static class Bytecode
 {
     // The DXBC inside Unity's program data (a header of a few bytes before it).
     public static int DxbcOffset(byte[] data, int start, int size)

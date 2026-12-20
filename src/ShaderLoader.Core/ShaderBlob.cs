@@ -6,7 +6,7 @@ using USCSandbox.Processor;
 namespace ShaderLoader;
 
 // A shader's D3D11 programs in its LZ4 blob (Unity 2022.3 layout): read them, replace their DXBC, write the blob back.
-public sealed class ShaderBlob
+internal sealed class ShaderBlob
 {
     private const int D3D11 = 4;
     private const int FirstD3D11Type = 15; // DX11VertexSM40

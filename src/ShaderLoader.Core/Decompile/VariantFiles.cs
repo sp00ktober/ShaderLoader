@@ -6,7 +6,7 @@ namespace ShaderLoader.Decompile;
 
 // A shader's programs as files in dir: <blob>.hlsl, <blob>.dxbc and variants.tsv (pass, stage, keywords, tiers, compile
 // target and status of each).
-public static class VariantFiles
+internal static class VariantFiles
 {
     // Returns the rows, one per program; a program that does not convert gets an "error: ..." status, no target and no files.
     public static List<VariantRow> Write(AssetTypeValueField shader, ShaderBlob blob, UnityVersion version, string dir)

@@ -34,7 +34,7 @@ public partial class DxbcToHlsl
     private SHDRInstruction _instruction;
     private readonly Dictionary<string, string> _editedOperandTexts = new Dictionary<string, string>();
 
-    public DxbcToHlsl(DirectXCompiledShader shader, ShaderParams parameters)
+    internal DxbcToHlsl(DirectXCompiledShader shader, ShaderParams parameters)
     {
         _shader = shader;
         _parameters = parameters;

@@ -4,7 +4,7 @@ namespace ShaderLoader;
 
 // A folder with one file per built shader. The file's name holds the shader and its key, so a changed key is a different
 // file; its content is the SHA-256 of the bundle and the bundle, so a damaged or cut file is never trusted.
-public sealed class BuildCache
+internal sealed class BuildCache
 {
     private const string Extension = ".slc";
     private const int ChecksumSize = 32;

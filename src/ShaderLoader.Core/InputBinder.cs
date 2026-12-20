@@ -5,7 +5,7 @@ namespace ShaderLoader;
 
 // Finds what a compiled program binds and its parameters lack, and adds it to the parameter entry, the way Unity binds
 // an input by name: members of constant buffers, textures with their sampler, buffers, and constant buffers by register.
-public static class InputBinder
+internal static class InputBinder
 {
     // known: the program's parameters with the pass's common ones merged in (what the decompiler read). Returns whether
     // anything was added to parameters. Throws NotSupportedException for an input of a kind Unity's metadata here cannot describe.

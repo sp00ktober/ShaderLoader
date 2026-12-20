@@ -5,7 +5,7 @@ using ShaderLoader.Edits;
 namespace ShaderLoader;
 
 // What became of one shader of one set: the bundle (built or from the cache) or why it stays the game's own.
-public sealed class ShaderResult
+internal sealed class ShaderResult
 {
     public string Shader;
     public string SetId;
@@ -21,7 +21,7 @@ public sealed class ShaderResult
 // done. Nothing here is Unity's: loading a bundle is the caller's, on its own thread. A shader that fails (an unknown name,
 // an edit that does not fit, a compile error) is a result with an error and never affects another. The bytes of a shader do
 // not depend on the thread count.
-public sealed class ShaderRun : IDisposable
+internal sealed class ShaderRun : IDisposable
 {
     private sealed class Item
     {

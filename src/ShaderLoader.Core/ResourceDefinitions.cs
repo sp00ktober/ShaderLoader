@@ -3,20 +3,20 @@ using System.Text;
 namespace ShaderLoader;
 
 // D3D_SHADER_INPUT_TYPE, the members that are used.
-public enum InputType { ConstantBuffer = 0, Texture = 2, Sampler = 3, Structured = 5, ByteAddress = 7 }
+internal enum InputType { ConstantBuffer = 0, Texture = 2, Sampler = 3, Structured = 5, ByteAddress = 7 }
 
 // D3D_SRV_DIMENSION, the members that are used.
-public enum ViewDimension { Buffer = 1, Texture2D = 4, Texture2DArray = 5, Texture2DMultisampled = 6, Texture3D = 8, Cube = 9, CubeArray = 10 }
+internal enum ViewDimension { Buffer = 1, Texture2D = 4, Texture2DArray = 5, Texture2DMultisampled = 6, Texture3D = 8, Cube = 9, CubeArray = 10 }
 
 // D3D_SHADER_VARIABLE_CLASS, the members that are used.
-public enum VariableClass { Scalar = 0, Vector = 1, MatrixRows = 2, MatrixColumns = 3 }
+internal enum VariableClass { Scalar = 0, Vector = 1, MatrixRows = 2, MatrixColumns = 3 }
 
 // D3D_SHADER_VARIABLE_TYPE, the members that are used.
-public enum VariableType { Int = 2, Float = 3, UInt = 19 }
+internal enum VariableType { Int = 2, Float = 3, UInt = 19 }
 
 // What a compiled program's RDEF chunk (resource definitions, shader model 4 and 5) says it binds: constant buffers with
 // the variables the code reads, and every other resource by register. Read from the bytes, no D3DReflect.
-public sealed class ResourceDefinitions
+internal sealed class ResourceDefinitions
 {
     public sealed class Variable
     {

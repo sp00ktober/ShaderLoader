@@ -90,11 +90,11 @@ public partial class DxbcToHlsl
     };
 
     // The names of what the program binds but Unity's parameters do not list. InputBinder leaves those to the game.
-    public static string UnlistedBuffer(int slot) => $"CB{slot}";
+    internal static string UnlistedBuffer(int slot) => $"CB{slot}";
 
-    public static string UnlistedTexture(int slot) => $"t{slot}";
+    internal static string UnlistedTexture(int slot) => $"t{slot}";
 
-    public static string UnlistedSampler(int slot) => $"s{slot}";
+    internal static string UnlistedSampler(int slot) => $"s{slot}";
 
     private void AddCBuffer(int slot, int size)
     {
