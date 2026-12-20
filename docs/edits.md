@@ -1,6 +1,6 @@
 # Edits
 
-How a mod describes its changes to a game shader. The orchestrator owns this file.
+How a mod describes its changes to a game shader.
 
 ## Model
 - A shader has programs: one per pass, stage and keyword set. The decompiler writes each as HLSL with the inputs by name,
