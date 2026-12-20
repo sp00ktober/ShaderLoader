@@ -1,12 +1,12 @@
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using ShaderLoader.Decompile;
-using T = ShaderLoader.Decompile.DxbcToHlsl.T;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Edits;
 
 // The scalar SSA graph of a program's instruction list. Throws NotSupportedException for an instruction it does not know
-// and for loops. Where an instruction's value is printed (DxbcToHlsl.Emit) is recorded as Site, Home and Role, so the
+// and for loops. Where an instruction's value is printed (DxbcToHlsl.WriteInstruction) is recorded as Site, Home and Role, so the
 // printer and the edits agree on it.
 internal sealed class GraphBuilder
 {
@@ -14,7 +14,7 @@ internal sealed class GraphBuilder
     {
         public Node N;
         public Site S;
-        public T Req;
+        public ScalarType Req;
     }
 
     private sealed class Dest
@@ -34,27 +34,27 @@ internal sealed class GraphBuilder
     }
 
     // Instructions with fixed operand types: name, result, the destination operand and the sources after it. Their
-    // printing is in DxbcToHlsl.Emit.
-    private static readonly Dictionary<Opcode, (string Name, T Result, int Dst, T[] Src)> Typed = new Dictionary<Opcode, (string, T, int, T[])>
+    // printing is in DxbcToHlsl.WriteInstruction.
+    private static readonly Dictionary<Opcode, (string Name, ScalarType Result, int Dst, ScalarType[] Src)> Typed = new Dictionary<Opcode, (string, ScalarType, int, ScalarType[])>
     {
-        [Opcode.imad] = ("imad", T.I, 0, new[] { T.I, T.I, T.I }),
-        [Opcode.umad] = ("umad", T.U, 0, new[] { T.U, T.U, T.U }),
-        [Opcode.imul] = ("imul", T.I, 1, new[] { T.I, T.I }),
-        [Opcode.umul] = ("umul", T.U, 1, new[] { T.U, T.U }),
-        [Opcode.ineg] = ("ineg", T.I, 0, new[] { T.I }),
-        [Opcode.not] = ("not", T.U, 0, new[] { T.U }),
-        [Opcode.ishl] = ("ishl", T.I, 0, new[] { T.I, T.U }),
-        [Opcode.ishr] = ("ishr", T.I, 0, new[] { T.I, T.U }),
-        [Opcode.ushr] = ("ushr", T.U, 0, new[] { T.U, T.U }),
-        [Opcode.firstbit_shi] = ("firstbit_shi", T.U, 0, new[] { T.I }),
-        [Opcode.ubfe] = ("ubfe", T.U, 0, new[] { T.U, T.U, T.U }),
-        [Opcode.ibfe] = ("ibfe", T.I, 0, new[] { T.U, T.U, T.I }),
-        [Opcode.bfi] = ("bfi", T.U, 0, new[] { T.U, T.U, T.U, T.U }),
-        [Opcode.itof] = ("itof", T.F, 0, new[] { T.I }),
-        [Opcode.utof] = ("utof", T.F, 0, new[] { T.U }),
-        [Opcode.ftoi] = ("ftoi", T.I, 0, new[] { T.F }),
-        [Opcode.ftou] = ("ftou", T.U, 0, new[] { T.F }),
-        [Opcode.f16tof32] = ("f16tof32", T.F, 0, new[] { T.U }),
+        [Opcode.imad] = ("imad", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.Int, ScalarType.Int }),
+        [Opcode.umad] = ("umad", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
+        [Opcode.imul] = ("imul", ScalarType.Int, 1, new[] { ScalarType.Int, ScalarType.Int }),
+        [Opcode.umul] = ("umul", ScalarType.UInt, 1, new[] { ScalarType.UInt, ScalarType.UInt }),
+        [Opcode.ineg] = ("ineg", ScalarType.Int, 0, new[] { ScalarType.Int }),
+        [Opcode.not] = ("not", ScalarType.UInt, 0, new[] { ScalarType.UInt }),
+        [Opcode.ishl] = ("ishl", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.UInt }),
+        [Opcode.ishr] = ("ishr", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.UInt }),
+        [Opcode.ushr] = ("ushr", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt }),
+        [Opcode.firstbit_shi] = ("firstbit_shi", ScalarType.UInt, 0, new[] { ScalarType.Int }),
+        [Opcode.ubfe] = ("ubfe", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
+        [Opcode.ibfe] = ("ibfe", ScalarType.Int, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.Int }),
+        [Opcode.bfi] = ("bfi", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
+        [Opcode.itof] = ("itof", ScalarType.Float, 0, new[] { ScalarType.Int }),
+        [Opcode.utof] = ("utof", ScalarType.Float, 0, new[] { ScalarType.UInt }),
+        [Opcode.ftoi] = ("ftoi", ScalarType.Int, 0, new[] { ScalarType.Float }),
+        [Opcode.ftou] = ("ftou", ScalarType.UInt, 0, new[] { ScalarType.Float }),
+        [Opcode.f16tof32] = ("f16tof32", ScalarType.Float, 0, new[] { ScalarType.UInt }),
     };
 
     private readonly DxbcToHlsl _c;
@@ -113,7 +113,7 @@ internal sealed class GraphBuilder
 
     // ---- Nodes and edges
 
-    private Node Make(ValueKind kind, T? type, string op, IList<Arg> args, string name = "")
+    private Node Make(ValueKind kind, ScalarType? type, string op, IList<Arg> args, string name = "")
     {
         var n = new Node { Id = _g.Nodes.Count, Kind = kind, Type = type, Op = op, Name = name, Inst = _ord, Region = _region };
         n.Args = new Node[args.Count];
@@ -128,14 +128,14 @@ internal sealed class GraphBuilder
         return n;
     }
 
-    private Node Leaf(ValueKind kind, T? type, string name, int comp, uint bits = 0)
+    private Node Leaf(ValueKind kind, ScalarType? type, string name, int comp, uint bits = 0)
     {
         var n = new Node { Id = _g.Nodes.Count, Kind = kind, Type = type, Name = name, Comp = comp, Bits = bits };
         _g.Nodes.Add(n);
         return n;
     }
 
-    private static Arg A(Node n, Site s, T req) => new Arg { N = n, S = s, Req = req };
+    private static Arg A(Node n, Site s, ScalarType req) => new Arg { N = n, S = s, Req = req };
 
     private static Arg Shared(Arg a)
     {
@@ -143,12 +143,12 @@ internal sealed class GraphBuilder
         return a;
     }
 
-    private static T? Merge(T? a, T? b) => a == null ? b : b == null ? a : a == b ? a : T.U;
+    private static ScalarType? Merge(ScalarType? a, ScalarType? b) => a == null ? b : b == null ? a : a == b ? a : ScalarType.UInt;
 
     // What a register holds that nothing stored in.
     private Node Undefined() => Leaf(ValueKind.Constant, null, "", 0);
 
-    private void Sink(Node from, SinkKind kind, string name, Site site, T req, Home output = null)
+    private void Sink(Node from, SinkKind kind, string name, Site site, ScalarType req, Home output = null)
     {
         var e = new Edge { From = from, Sink = kind, SinkName = name, Operand = 0, Site = site, Required = req, Region = _region, Out = output };
         from.Uses.Add(e);
@@ -157,10 +157,10 @@ internal sealed class GraphBuilder
 
     // ---- Operands
 
-    private Arg Read(int opIdx, int position, T req, bool foldNegation = false)
+    private Arg Read(int opIdx, int position, ScalarType req, bool foldNegation = false)
     {
         SHDRInstructionOperand op = _inst.operands[opIdx];
-        int sc = DxbcToHlsl.Select(op, new[] { position })[0];
+        int sc = DxbcToHlsl.SourceComponents(op, new[] { position })[0];
         Site site = Site.Read(_ord, opIdx, position, 0);
         Node n = Base(op, position, sc, site);
         (bool abs, bool neg) = DxbcToHlsl.Modifiers(op);
@@ -177,7 +177,7 @@ internal sealed class GraphBuilder
         return A(n, site, req);
     }
 
-    private Node Modifier(ValueKind kind, Node of, Site site, T req, int opIdx, int position, int slot)
+    private Node Modifier(ValueKind kind, Node of, Site site, ScalarType req, int opIdx, int position, int slot)
     {
         Node m = Make(kind, req, "", new[] { A(of, site, req) });
         m.HasRead = true;
@@ -203,13 +203,13 @@ internal sealed class GraphBuilder
             case Operand.ImmediateConstantBuffer:
                 if (op.subOperands.Length > 0 && op.subOperands[0] != null)
                 {
-                    leaf = Make(ValueKind.Op, T.U, "icb", new[] { A(Register(op.subOperands[0], 0), new Site(), T.I) });
+                    leaf = Make(ValueKind.Op, ScalarType.UInt, "icb", new[] { A(Register(op.subOperands[0], 0), new Site(), ScalarType.Int) });
                     leaf.Inst = -1;
                     leaf.Region = null;
                 }
                 else
                 {
-                    leaf = Leaf(ValueKind.Constant, null, "", 0, _c.Icb[op.arraySizes[0] * 4 + sc]);
+                    leaf = Leaf(ValueKind.Constant, null, "", 0, _c.ImmediateConstants[op.arraySizes[0] * 4 + sc]);
                 }
                 break;
             case Operand.Input:
@@ -233,25 +233,25 @@ internal sealed class GraphBuilder
         int row = DxbcToHlsl.CBufferRow(op, out bool relative);
         if (_c.IsRawCBuffer(op))
         {
-            return InputLeaf(op, $"cb{op.arraySizes[0]}", relative ? -1 : row * 4 + sc, T.F, relative);
+            return InputLeaf(op, $"cb{op.arraySizes[0]}", relative ? -1 : row * 4 + sc, ScalarType.Float, relative);
         }
-        DxbcToHlsl.CBufferSlot slot = _c.CBufferSlotOf(op, sc);
+        CBufferComponent slot = _c.CBufferComponentOf(op, sc);
         if (slot.Member == null)
         {
             return Leaf(ValueKind.Constant, null, "", 0, 0);
         }
-        return InputLeaf(op, slot.Member.Name, slot.Index, slot.Type, relative);
+        return InputLeaf(op, slot.Member.Name, slot.MemberComponent, slot.Type, relative);
     }
 
     // An input leaf; with a register in its index, that register's value is its operand.
-    private Node InputLeaf(SHDRInstructionOperand op, string name, int comp, T type, bool relative)
+    private Node InputLeaf(SHDRInstructionOperand op, string name, int comp, ScalarType type, bool relative)
     {
         if (!relative)
         {
             return Leaf(ValueKind.Input, type, name, comp);
         }
         Node index = Register(op.subOperands[1], 0);
-        Node n = Make(ValueKind.Input, type, "", new[] { A(index, new Site(), T.I) }, name);
+        Node n = Make(ValueKind.Input, type, "", new[] { A(index, new Site(), ScalarType.Int) }, name);
         n.Comp = -1;
         n.Inst = -1;
         n.Region = null;
@@ -264,7 +264,7 @@ internal sealed class GraphBuilder
         {
             return cached;
         }
-        DxbcToHlsl.Element e = _c.InputAt(reg, comp);
+        SignatureElement e = _c.InputAt(reg, comp);
         Node n;
         if (e == null)
         {
@@ -272,7 +272,7 @@ internal sealed class GraphBuilder
         }
         else
         {
-            n = Leaf(ValueKind.Interpolant, e.SysValue == 9 || e.Format == 1 ? T.U : e.Format == 2 ? T.I : T.F, e.Semantic, comp);
+            n = Leaf(ValueKind.Interpolant, e.Type, e.Semantic, comp);
             n.Homes.Add(new Home { Inst = -1, Kind = 'v', Reg = reg, Comp = comp });
         }
         return _stageInputs[(reg, comp)] = n;
@@ -282,7 +282,7 @@ internal sealed class GraphBuilder
     {
         if (!_systemInputs.TryGetValue(name, out Node n))
         {
-            _systemInputs[name] = n = Leaf(ValueKind.Interpolant, T.U, name, 0);
+            _systemInputs[name] = n = Leaf(ValueKind.Interpolant, ScalarType.UInt, name, 0);
         }
         return n;
     }
@@ -301,12 +301,12 @@ internal sealed class GraphBuilder
                 int x = op.arraySizes[0];
                 if (op.subOperands.Length > 1 && op.subOperands[1] != null)
                 {
-                    var args = new List<Arg> { A(Register(op.subOperands[1], 0), new Site(), T.I) };
+                    var args = new List<Arg> { A(Register(op.subOperands[1], 0), new Site(), ScalarType.Int) };
                     for (int e = 0; e < _c.IndexableTemps[x].Count; e++)
                     {
-                        args.Add(A(State('x', x, e, sc), new Site(), T.U));
+                        args.Add(A(State('x', x, e, sc), new Site(), ScalarType.UInt));
                     }
-                    return Make(ValueKind.Op, T.U, "xload", args);
+                    return Make(ValueKind.Op, ScalarType.UInt, "xload", args);
                 }
                 return State('x', x, op.arraySizes[1], sc);
             }
@@ -374,8 +374,8 @@ internal sealed class GraphBuilder
             // Any element may be the one written.
             for (int e = 0; e < _c.IndexableTemps[d.Reg].Count; e++)
             {
-                var args = new[] { A(State('x', d.Reg, e, comp), new Site(), T.U), A(n, new Site(), T.U), A(d.Dynamic, new Site(), T.I) };
-                Node store = Make(ValueKind.Op, T.U, "xstore", args);
+                var args = new[] { A(State('x', d.Reg, e, comp), new Site(), ScalarType.UInt), A(n, new Site(), ScalarType.UInt), A(d.Dynamic, new Site(), ScalarType.Int) };
+                Node store = Make(ValueKind.Op, ScalarType.UInt, "xstore", args);
                 store.Comp = e;
                 _state[('x', d.Reg, e, comp)] = store;
             }
@@ -394,9 +394,9 @@ internal sealed class GraphBuilder
         r.Staged = true;
         r.StageComp = comp;
         r.Role = role;
-        if (sat && r.Type == T.F)
+        if (sat && r.Type == ScalarType.Float)
         {
-            return Make(ValueKind.Saturate, T.F, "", new[] { A(r, Site.Stage(_ord, comp, role), T.F) });
+            return Make(ValueKind.Saturate, ScalarType.Float, "", new[] { A(r, Site.Stage(_ord, comp, role), ScalarType.Float) });
         }
         return r;
     }
@@ -449,7 +449,7 @@ internal sealed class GraphBuilder
                     }
                     foreach (int c in d.Comps)
                     {
-                        Store(d, c, Finish(Make(ValueKind.Op, T.F, name, new[] { Shared(Read(2, c, T.F)) }), c, role, sat));
+                        Store(d, c, Finish(Make(ValueKind.Op, ScalarType.Float, name, new[] { Shared(Read(2, c, ScalarType.Float)) }), c, role, sat));
                     }
                 }
                 break;
@@ -463,7 +463,7 @@ internal sealed class GraphBuilder
                     }
                     foreach (int c in d.Comps)
                     {
-                        Store(d, c, Finish(Make(ValueKind.Op, T.U, name, new[] { Shared(Read(2, c, T.U)), Shared(Read(3, c, T.U)) }), c, StageRole.Pre, false));
+                        Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, new[] { Shared(Read(2, c, ScalarType.UInt)), Shared(Read(3, c, ScalarType.UInt)) }), c, StageRole.Pre, false));
                     }
                 }
                 break;
@@ -491,18 +491,18 @@ internal sealed class GraphBuilder
                 break;
             case Opcode.discard:
             {
-                Arg cond = Read(0, 0, T.U);
-                Sink(cond.N, SinkKind.Discard, DxbcToHlsl.Test(inst) ? "nz" : "z", cond.S, T.U);
+                Arg cond = Read(0, 0, ScalarType.UInt);
+                Sink(cond.N, SinkKind.Discard, DxbcToHlsl.TestsNonZero(inst) ? "nz" : "z", cond.S, ScalarType.UInt);
                 foreach (Frame f in _frames)
                 {
-                    Sink(f.Cond, SinkKind.Discard, "if", new Site { Kind = SiteKind.Join }, T.U);
+                    Sink(f.Cond, SinkKind.Discard, "if", new Site { Kind = SiteKind.Join }, ScalarType.UInt);
                 }
                 break;
             }
             case Opcode.@if:
             {
-                Arg cond = Read(0, 0, T.U);
-                _frames.Push(new Frame { Cond = cond.N, IfZero = !DxbcToHlsl.Test(inst), Before = new Dictionary<(char, int, int, int), Node>(_state), Outer = _region });
+                Arg cond = Read(0, 0, ScalarType.UInt);
+                _frames.Push(new Frame { Cond = cond.N, IfZero = !DxbcToHlsl.TestsNonZero(inst), Before = new Dictionary<(char, int, int, int), Node>(_state), Outer = _region });
                 _region = new Region(_region);
                 break;
             }
@@ -541,10 +541,10 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        T stored = s.Stored;
-        bool sat = _inst.saturated && stored == T.F && s.Shape != DxbcToHlsl.Shape.Cmp;
+        ScalarType stored = s.Stored;
+        bool sat = _inst.saturated && stored == ScalarType.Float && s.Shape != DxbcToHlsl.Shape.Cmp;
         ValueKind kind = ValueKind.Op;
-        if (s.Shape == DxbcToHlsl.Shape.Bin && s.Type == T.F)
+        if (s.Shape == DxbcToHlsl.Shape.Bin && s.Type == ScalarType.Float)
         {
             kind = s.Hlsl == "+" ? ValueKind.Add : s.Hlsl == "*" ? ValueKind.Mul : ValueKind.Div;
         }
@@ -559,7 +559,7 @@ internal sealed class GraphBuilder
         }
     }
 
-    private void TypedOp(string name, T result, int dst, T[] src, bool sat)
+    private void TypedOp(string name, ScalarType result, int dst, ScalarType[] src, bool sat)
     {
         Dest d = Dst(_inst.operands[dst]);
         if (d == null)
@@ -585,11 +585,11 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        T t = sat || DxbcToHlsl.Modified(ops[1]) ? T.F : T.U;
+        ScalarType t = sat || DxbcToHlsl.HasModifier(ops[1]) ? ScalarType.Float : ScalarType.UInt;
         foreach (int c in d.Comps)
         {
             Arg a = Read(1, c, t);
-            Store(d, c, sat ? Make(ValueKind.Saturate, T.F, "", new[] { a }) : a.N);
+            Store(d, c, sat ? Make(ValueKind.Saturate, ScalarType.Float, "", new[] { a }) : a.N);
         }
     }
 
@@ -601,10 +601,10 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        T t = sat || DxbcToHlsl.Modified(ops[2]) || DxbcToHlsl.Modified(ops[3]) ? T.F : T.U;
+        ScalarType t = sat || DxbcToHlsl.HasModifier(ops[2]) || DxbcToHlsl.HasModifier(ops[3]) ? ScalarType.Float : ScalarType.UInt;
         foreach (int c in d.Comps)
         {
-            Arg cond = Read(1, c, T.U), a = Read(2, c, t), b = Read(3, c, t);
+            Arg cond = Read(1, c, ScalarType.UInt), a = Read(2, c, t), b = Read(3, c, t);
             Node n = Make(ValueKind.Select, Merge(a.N.Type, b.N.Type), "movc", new[] { cond, a, b });
             Store(d, c, Finish(n, c, StageRole.Pre, sat));
         }
@@ -619,11 +619,11 @@ internal sealed class GraphBuilder
         }
         foreach (int c in d.Comps)
         {
-            Node product = Make(ValueKind.Mul, T.F, "mad", new[] { Read(1, c, T.F), Read(2, c, T.F) });
+            Node product = Make(ValueKind.Mul, ScalarType.Float, "mad", new[] { Read(1, c, ScalarType.Float), Read(2, c, ScalarType.Float) });
             product.Staged = true;
             product.StageComp = c;
             product.Role = StageRole.Mul;
-            Node sum = Make(ValueKind.Add, T.F, "mad", new[] { A(product, Site.Stage(_ord, c, StageRole.Mul), T.F), Read(3, c, T.F) });
+            Node sum = Make(ValueKind.Add, ScalarType.Float, "mad", new[] { A(product, Site.Stage(_ord, c, StageRole.Mul), ScalarType.Float), Read(3, c, ScalarType.Float) });
             Store(d, c, Finish(sum, c, StageRole.Pre, sat));
         }
     }
@@ -640,13 +640,13 @@ internal sealed class GraphBuilder
         var args = new List<Arg>();
         for (int i = 0; i < n; i++)
         {
-            args.Add(Read(1, i, T.F, true));
+            args.Add(Read(1, i, ScalarType.Float, true));
         }
         for (int i = 0; i < n; i++)
         {
-            args.Add(Read(2, i, T.F, true));
+            args.Add(Read(2, i, ScalarType.Float, true));
         }
-        Node dot = Make(ValueKind.Dot, T.F, "dp" + n, args);
+        Node dot = Make(ValueKind.Dot, ScalarType.Float, "dp" + n, args);
         dot.ArgsA = n;
         dot.Sign = Negated(ops[1]) ^ Negated(ops[2]) ? -1 : 1;
         Node result = dot;
@@ -655,7 +655,7 @@ internal sealed class GraphBuilder
             dot.Staged = true;
             dot.StageComp = -1;
             dot.Role = StageRole.Dot;
-            result = Make(ValueKind.Neg, T.F, "", new[] { A(dot, Site.Stage(_ord, -1, StageRole.Dot), T.F) });
+            result = Make(ValueKind.Neg, ScalarType.Float, "", new[] { A(dot, Site.Stage(_ord, -1, StageRole.Dot), ScalarType.Float) });
         }
         Node stored = Finish(result, -1, StageRole.Pre, sat);
         foreach (int c in d.Comps)
@@ -672,16 +672,16 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        DxbcToHlsl.Resource r = _c.ResourceAt(ops[2]);
+        BoundResource r = _c.ResourceAt(ops[2]);
         bool scalar = _inst.opcode == Opcode.sample_c || _inst.opcode == Opcode.sample_c_lz;
-        int[] swz = DxbcToHlsl.Select(ops[2], new[] { 0, 1, 2, 3 });
-        bool sat = _inst.saturated && r.Return == T.F;
+        int[] swz = DxbcToHlsl.SourceComponents(ops[2], new[] { 0, 1, 2, 3 });
+        bool sat = _inst.saturated && r.ReturnType == ScalarType.Float;
         Node One(int comp)
         {
             var args = new List<Arg>();
-            for (int i = 0; i < DxbcToHlsl.Coords(r.Dim); i++)
+            for (int i = 0; i < DxbcToHlsl.CoordinateCount(r.Dimension); i++)
             {
-                args.Add(Shared(Read(1, i, T.F)));
+                args.Add(Shared(Read(1, i, ScalarType.Float)));
             }
             switch (_inst.opcode)
             {
@@ -689,19 +689,19 @@ internal sealed class GraphBuilder
                 case Opcode.sample_b:
                 case Opcode.sample_c:
                 case Opcode.sample_c_lz:
-                    args.Add(Shared(Read(4, 0, T.F)));
+                    args.Add(Shared(Read(4, 0, ScalarType.Float)));
                     break;
                 case Opcode.sample_d:
                     for (int j = 4; j <= 5; j++)
                     {
-                        for (int i = 0; i < DxbcToHlsl.DerivCoords(r.Dim); i++)
+                        for (int i = 0; i < DxbcToHlsl.DerivativeCount(r.Dimension); i++)
                         {
-                            args.Add(Shared(Read(j, i, T.F)));
+                            args.Add(Shared(Read(j, i, ScalarType.Float)));
                         }
                     }
                     break;
             }
-            Node n = Make(ValueKind.Texture, r.Return, _inst.opcode.ToString(), args, r.Name);
+            Node n = Make(ValueKind.Texture, r.ReturnType, _inst.opcode.ToString(), args, r.Name);
             n.Comp = scalar ? 0 : swz[comp];
             return n;
         }
@@ -728,25 +728,25 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        DxbcToHlsl.Resource r = _c.ResourceAt(ops[2]);
-        int[] swz = DxbcToHlsl.Select(ops[2], new[] { 0, 1, 2, 3 });
-        int n = DxbcToHlsl.Coords(r.Dim);
+        BoundResource r = _c.ResourceAt(ops[2]);
+        int[] swz = DxbcToHlsl.SourceComponents(ops[2], new[] { 0, 1, 2, 3 });
+        int n = DxbcToHlsl.CoordinateCount(r.Dimension);
         foreach (int c in d.Comps)
         {
             var args = new List<Arg>();
-            if (r.Dim == ResourceDimension.buffer)
+            if (r.Dimension == ResourceDimension.buffer)
             {
-                args.Add(Shared(Read(1, 0, T.I)));
+                args.Add(Shared(Read(1, 0, ScalarType.Int)));
             }
             else
             {
                 for (int i = 0; i < n; i++)
                 {
-                    args.Add(Shared(Read(1, i, T.I)));
+                    args.Add(Shared(Read(1, i, ScalarType.Int)));
                 }
-                args.Add(Shared(_inst.opcode == Opcode.ldms ? Read(3, 0, T.I) : Read(1, 3, T.I)));
+                args.Add(Shared(_inst.opcode == Opcode.ldms ? Read(3, 0, ScalarType.Int) : Read(1, 3, ScalarType.Int)));
             }
-            Node t = Make(ValueKind.Texture, r.Return, _inst.opcode.ToString(), args, r.Name);
+            Node t = Make(ValueKind.Texture, r.ReturnType, _inst.opcode.ToString(), args, r.Name);
             t.Comp = swz[c];
             Store(d, c, Finish(t, c, StageRole.Pre, false));
         }
@@ -764,8 +764,8 @@ internal sealed class GraphBuilder
         string buffer = _c.ResourceAt(ops[resourceOperand]).Name;
         foreach (int c in d.Comps)
         {
-            var args = sources.Select(s => Shared(Read(s.Op, s.Position, T.U))).ToList();
-            Store(d, c, Finish(Make(ValueKind.Op, T.U, name, args, buffer), c, StageRole.Pre, false));
+            var args = sources.Select(s => Shared(Read(s.Op, s.Position, ScalarType.UInt))).ToList();
+            Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, args, buffer), c, StageRole.Pre, false));
         }
     }
 
@@ -777,12 +777,12 @@ internal sealed class GraphBuilder
         {
             return;
         }
-        T type = (int)((_inst.tokens[0] >> 11) & 3) == 2 ? T.U : T.F;
+        ScalarType type = (int)((_inst.tokens[0] >> 11) & 3) == 2 ? ScalarType.UInt : ScalarType.Float;
         string resource = _c.ResourceAt(ops[2]).Name;
         foreach (int c in d.Comps)
         {
-            Node n = Make(ValueKind.Op, type, "resinfo", new[] { Shared(Read(1, 0, T.U)) }, resource);
-            Store(d, c, Finish(n, c, StageRole.Pre, _inst.saturated && type == T.F));
+            Node n = Make(ValueKind.Op, type, "resinfo", new[] { Shared(Read(1, 0, ScalarType.UInt)) }, resource);
+            Store(d, c, Finish(n, c, StageRole.Pre, _inst.saturated && type == ScalarType.Float));
         }
     }
 
@@ -807,7 +807,7 @@ internal sealed class GraphBuilder
             ev = ev ?? Undefined();
             // Args: the condition, the value when it is set, the value when it is clear.
             Node select = Make(ValueKind.Select, Merge(tv.Type, ev.Type), "if",
-                new[] { A(f.Cond, join, T.U), A(f.IfZero ? ev : tv, join, T.U), A(f.IfZero ? tv : ev, join, T.U) });
+                new[] { A(f.Cond, join, ScalarType.UInt), A(f.IfZero ? ev : tv, join, ScalarType.UInt), A(f.IfZero ? tv : ev, join, ScalarType.UInt) });
             _state[key] = select;
             select.Homes.Add(new Home { Inst = _ord, Kind = key.Item1, Reg = key.Item2, Elem = key.Item3, Comp = key.Item4, Region = _region });
         }
@@ -816,18 +816,18 @@ internal sealed class GraphBuilder
     private void Sinks()
     {
         var exit = new Site { Kind = SiteKind.Exit };
-        foreach (DxbcToHlsl.Element e in _c.Outputs)
+        foreach (SignatureElement e in _c.Outputs)
         {
             if (e.Register < 0)
             {
-                Sink(State('d', 0, 0, 0), SinkKind.Output, e.Semantic, exit, T.F, new Home { Inst = _ord, Kind = 'd' });
+                Sink(State('d', 0, 0, 0), SinkKind.Output, e.Semantic, exit, ScalarType.Float, new Home { Inst = _ord, Kind = 'd' });
                 continue;
             }
             for (int c = 0; c < 4; c++)
             {
-                if ((e.Mask >> c & 1) == 1)
+                if (e.HasComponent(c))
                 {
-                    Sink(State('o', e.Register, 0, c), SinkKind.Output, e.Semantic, exit, e.Format == 3 ? T.F : T.U, new Home { Inst = _ord, Kind = 'o', Reg = e.Register, Comp = c });
+                    Sink(State('o', e.Register, 0, c), SinkKind.Output, e.Semantic, exit, e.Format == 3 ? ScalarType.Float : ScalarType.UInt, new Home { Inst = _ord, Kind = 'o', Reg = e.Register, Comp = c });
                 }
             }
         }

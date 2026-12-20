@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using ShaderLoader.Decompile;
-using T = ShaderLoader.Decompile.DxbcToHlsl.T;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Edits;
 
@@ -275,9 +275,9 @@ internal sealed class EditPlan : IWriteHooks
             if (kv.Key.Site.Kind == SiteKind.Exit)
             {
                 Home o = kv.Key.Out;
-                string lhs = o.Kind == 'd' ? "oDepth" : $"o{o.Reg}.{DxbcToHlsl.Components[o.Comp]}";
-                string expr = Expand(kv.Value, DxbcToHlsl.Cast(lhs, o.Kind == 'd' ? T.F : T.U, T.F));
-                exits.Add($"{lhs} = {DxbcToHlsl.Cast(expr, T.F, o.Kind == 'd' ? T.F : T.U)};");
+                string lhs = o.Kind == 'd' ? "oDepth" : $"o{o.Reg}.{ComponentNames[o.Comp]}";
+                string expr = Expand(kv.Value, Cast(lhs, o.Kind == 'd' ? ScalarType.Float : ScalarType.UInt, ScalarType.Float));
+                exits.Add($"{lhs} = {Cast(expr, ScalarType.Float, o.Kind == 'd' ? ScalarType.Float : ScalarType.UInt)};");
             }
             else
             {
@@ -291,16 +291,16 @@ internal sealed class EditPlan : IWriteHooks
                 foreach (var group in n.Homes.Where(h => h.Inst == kv.Key).GroupBy(h => (h.Kind, h.Reg, h.Elem)))
                 {
                     Home first = group.OrderBy(h => h.Comp).First();
-                    T storage = Storage(first);
-                    string expr = Expand(r, DxbcToHlsl.Cast(Lhs(first, new[] { first.Comp }), storage, T.F));
-                    Add(kv.Key, $"{Lhs(first, group.Select(h => h.Comp).OrderBy(c => c).ToArray())} = {DxbcToHlsl.Cast(expr, T.F, storage)};");
+                    ScalarType storage = Storage(first);
+                    string expr = Expand(r, Cast(Lhs(first, new[] { first.Comp }), storage, ScalarType.Float));
+                    Add(kv.Key, $"{Lhs(first, group.Select(h => h.Comp).OrderBy(c => c).ToArray())} = {Cast(expr, ScalarType.Float, storage)};");
                 }
             }
         }
         foreach (Node n in _copies.Where(n => !n.Global).OrderBy(n => n.Id))
         {
             Home h = n.Homes[0];
-            Add(h.Inst, $"a{n.Id} = {DxbcToHlsl.Cast(Lhs(h, new[] { h.Comp }), Storage(h), VarType(n))};");
+            Add(h.Inst, $"a{n.Id} = {Cast(Lhs(h, new[] { h.Comp }), Storage(h), VarType(n))};");
         }
         if (exits.Count > 0)
         {
@@ -317,13 +317,13 @@ internal sealed class EditPlan : IWriteHooks
         list.Add(line);
     }
 
-    private static T Storage(Home h) => h.Kind == 'v' || h.Kind == 'd' ? T.F : T.U;
+    private static ScalarType Storage(Home h) => h.Kind == 'v' || h.Kind == 'd' ? ScalarType.Float : ScalarType.UInt;
 
-    private static T VarType(Node n) => n.Type ?? T.F;
+    private static ScalarType VarType(Node n) => n.Type ?? ScalarType.Float;
 
     private static string Lhs(Home h, int[] comps)
     {
-        string swz = string.Concat(comps.Select(c => DxbcToHlsl.Components[c]));
+        string swz = string.Concat(comps.Select(c => ComponentNames[c]));
         switch (h.Kind)
         {
             case 'd':
@@ -347,7 +347,7 @@ internal sealed class EditPlan : IWriteHooks
             int i = int.Parse(m.Groups[1].Value);
             if (i == 0)
             {
-                return DxbcToHlsl.Paren(game);
+                return Paren(game);
             }
             if (i > r.Args.Length)
             {
@@ -360,12 +360,12 @@ internal sealed class EditPlan : IWriteHooks
 
     private string ArgText(Node[] vec)
     {
-        var parts = vec.Select(a => a.Kind == ValueKind.Constant ? DxbcToHlsl.ConstantText(a.Bits, T.F) : $"a{a.Id}").ToList();
+        var parts = vec.Select(a => a.Kind == ValueKind.Constant ? Literal(a.Bits, ScalarType.Float) : $"a{a.Id}").ToList();
         if (parts.Count == 1)
         {
             return parts[0];
         }
-        return $"{DxbcToHlsl.TypeOf(vec[0].Type ?? T.F, parts.Count)}({string.Join(", ", parts)})";
+        return $"{TypeName(vec[0].Type ?? ScalarType.Float, parts.Count)}({string.Join(", ", parts)})";
     }
 
     // ---- IWriteHooks
@@ -376,7 +376,7 @@ internal sealed class EditPlan : IWriteHooks
         var inputs = _set.Inputs.Where(i => !code.HasMember(i.Name)).ToList();
         if (inputs.Count > 0)
         {
-            sb.AppendLine($"cbuffer SL_{DxbcToHlsl.Identifier(_set.Id)} : register(b{code.FreeCBuffer()})");
+            sb.AppendLine($"cbuffer SL_{Identifier(_set.Id)} : register(b{code.FreeCBuffer()})");
             sb.AppendLine("{");
             foreach (var (type, name, count) in inputs)
             {
@@ -419,7 +419,7 @@ internal sealed class EditPlan : IWriteHooks
         // The game's text of a negated dot is the negation of the unsigned dot the edit sees.
         if (role == StageRole.Dot && s.Node.Sign < 0)
         {
-            return $"-{DxbcToHlsl.Paren(Expand(s.Repl, $"-{DxbcToHlsl.Paren(game)}"))}";
+            return $"-{Paren(Expand(s.Repl, $"-{Paren(game)}"))}";
         }
         return Expand(s.Repl, game);
     }
@@ -430,15 +430,15 @@ internal sealed class EditPlan : IWriteHooks
     {
         foreach (Node n in _copies.OrderBy(n => n.Id))
         {
-            string type = DxbcToHlsl.TypeOf(VarType(n), 1);
+            string type = TypeName(VarType(n), 1);
             if (!n.Global)
             {
                 yield return $"{type} a{n.Id} = 0;";
             }
             else
             {
-                string text = n.Kind == ValueKind.Input ? code.ReadText(n.Source.Op, n.Source.Position) : $"v{n.Homes[0].Reg}.{DxbcToHlsl.Components[n.Homes[0].Comp]}";
-                yield return $"{type} a{n.Id} = {DxbcToHlsl.Cast(text, T.F, VarType(n))};";
+                string text = n.Kind == ValueKind.Input ? code.ReadText(n.Source.Op, n.Source.Position) : $"v{n.Homes[0].Reg}.{ComponentNames[n.Homes[0].Comp]}";
+                yield return $"{type} a{n.Id} = {Cast(text, ScalarType.Float, VarType(n))};";
             }
         }
     }

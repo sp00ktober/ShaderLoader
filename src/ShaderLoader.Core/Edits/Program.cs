@@ -1,5 +1,5 @@
 using ShaderLoader.Decompile;
-using T = ShaderLoader.Decompile.DxbcToHlsl.T;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Edits;
 
@@ -130,7 +130,7 @@ public sealed class Program : ProgramInfo
                 case ValueKind.Neg: return $"(-{a[0]})";
                 case ValueKind.Abs: return $"abs({a[0]})";
                 case ValueKind.Saturate: return $"saturate({a[0]})";
-                case ValueKind.Op when n.Type == T.F && a.Length == 2 && (n.Op == "min" || n.Op == "max"): return $"{n.Op}({a[0]}, {a[1]})";
+                case ValueKind.Op when n.Type == ScalarType.Float && a.Length == 2 && (n.Op == "min" || n.Op == "max"): return $"{n.Op}({a[0]}, {a[1]})";
                 default: throw Fail($"Again: {Name(n)} is not float arithmetic of add, mul, div, neg, abs, saturate, min or max");
             }
         }
@@ -173,7 +173,7 @@ public sealed class Program : ProgramInfo
         var nodes = new List<Node>();
         for (int comp = 0; comp < 4; comp++)
         {
-            if ((element.Mask >> comp & 1) == 0)
+            if (!element.HasComponent(comp))
             {
                 continue;
             }
@@ -187,7 +187,7 @@ public sealed class Program : ProgramInfo
                     Name = element.Semantic,
                     Comp = comp,
                     Inst = -1,
-                    Type = element.SysValue == 9 || element.Format == 1 ? DxbcToHlsl.T.U : element.Format == 2 ? DxbcToHlsl.T.I : DxbcToHlsl.T.F,
+                    Type = element.Type,
                 };
                 n.Homes.Add(new Home { Inst = -1, Kind = 'v', Reg = element.Register, Comp = comp });
                 G.Unread[(element.Semantic, comp)] = n;

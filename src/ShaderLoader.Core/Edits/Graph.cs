@@ -1,6 +1,6 @@
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using ShaderLoader.Decompile;
-using T = ShaderLoader.Decompile.DxbcToHlsl.T;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Edits;
 
@@ -66,7 +66,7 @@ internal sealed class Edge
     public string SinkName = "";
     public int Operand;
     public Site Site;
-    public T Required;
+    public ScalarType Required;
     public Region Region;   // where the use runs
     public Home Out;        // an output sink: the register component it reads
 }
@@ -79,7 +79,7 @@ internal sealed class Node
     public string Name = "";      // an input member, a stage input's semantic or a texture
     public int Comp;              // the leaf's component, or the texture component read
     public uint Bits;             // a constant
-    public T? Type;               // null: bits of no known type (a constant)
+    public ScalarType? Type;               // null: bits of no known type (a constant)
     public Node[] Args = new Node[0];
     public Edge[] In = new Edge[0];
     public int ArgsA;             // a dot: the first ArgsA args are one side, the rest the other
@@ -97,7 +97,7 @@ internal sealed class Node
 
     public bool Global => Kind == ValueKind.Input || Kind == ValueKind.Interpolant || Kind == ValueKind.Constant;
     // Computed as a float; bits of no known type (constants) only when everything reads them as floats.
-    public bool Float => Type == T.F || (Type == null && Uses.Count > 0 && Uses.All(e => e.Required == T.F));
+    public bool Float => Type == ScalarType.Float || (Type == null && Uses.Count > 0 && Uses.All(e => e.Required == ScalarType.Float));
 }
 
 // The operand and source component of a leaf read, to print it again.

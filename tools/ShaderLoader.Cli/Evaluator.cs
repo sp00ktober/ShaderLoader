@@ -85,10 +85,10 @@ internal static class Evaluator
                     value[n] = Val.Float(a[0].AsFloat / a[1].AsFloat);
                     continue;
                 case ValueKind.Neg:
-                    value[n] = n.Type == DxbcToHlsl.T.F ? Val.Float(-a[0].AsFloat) : Val.Bits((uint)(-(int)a[0].AsBits));
+                    value[n] = n.Type == ScalarType.Float ? Val.Float(-a[0].AsFloat) : Val.Bits((uint)(-(int)a[0].AsBits));
                     continue;
                 case ValueKind.Abs:
-                    value[n] = n.Type == DxbcToHlsl.T.F ? Val.Float(Math.Abs(a[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)a[0].AsBits));
+                    value[n] = n.Type == ScalarType.Float ? Val.Float(Math.Abs(a[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)a[0].AsBits));
                     continue;
                 case ValueKind.Saturate:
                     value[n] = Val.Float(double.IsNaN(a[0].AsFloat) ? 0 : Math.Min(1, Math.Max(0, a[0].AsFloat)));
@@ -107,7 +107,7 @@ internal static class Evaluator
                     value[n] = a[0].AsBits != 0 ? a[1] : a[2];
                     continue;
                 case ValueKind.Texture:
-                    value[n] = Val.Float(Smooth(n.Name, n.Comp, n.Op, n.Args.Select((x, i) => n.In[i].Required == DxbcToHlsl.T.F ? a[i].AsFloat : (int)a[i].AsBits)));
+                    value[n] = Val.Float(Smooth(n.Name, n.Comp, n.Op, n.Args.Select((x, i) => n.In[i].Required == ScalarType.Float ? a[i].AsFloat : (int)a[i].AsBits)));
                     continue;
             }
             Val? r = Op(n, a);

@@ -3,6 +3,7 @@ using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassemble
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
 using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
@@ -11,91 +12,39 @@ namespace ShaderLoader.Decompile;
 // bytecode: each instruction reads its operands as its own type (asfloat, asint, asuint) and stores bits.
 public partial class DxbcToHlsl
 {
-    internal enum T { F, I, U }
-
-    internal sealed class Member
-    {
-        public string Name = "";
-        public T Type;
-        public bool Matrix;
-        public int Rows, Columns, ArraySize, Start; // Start in bytes
-        public bool RawRows; // indexed by a register: declared as float4 rows
-
-        public int Dim => Rows * Columns;
-        public int Registers => Matrix ? Columns : 1; // per element
-        public int Count => ArraySize == 0 ? 1 : ArraySize;
-        public int End => Start + 16 * Registers * (Count - 1) + (Matrix ? 16 * Columns : 4 * Dim);
-    }
-
-    internal sealed class CBuffer
-    {
-        public int Slot, Size;
-        public string Name = "";
-        public List<Member> Members = new List<Member>();
-        public bool Raw; // no Unity parameters: cb<slot>[size]
-    }
-
-    internal sealed class Resource
-    {
-        public int Slot;
-        public string Name = "";
-        public ResourceDimension Dim;
-        public T Return = T.F;
-        public int Stride; // structured
-        public int Samples;
-    }
-
-    internal sealed class Element
-    {
-        public string Semantic = "";
-        public string Var = "";
-        public int SysValue, Register, Mask, Format; // Format: 1 uint, 2 int, 3 float
-        public string Interpolation = "";
-        public int First => Mask == 0 ? 0 : LowBit(Mask);
-        public int Width => PopCount(Mask);
-    }
-
-    private static readonly string[] Swz = { "x", "y", "z", "w" };
-    private static readonly HashSet<string> Reserved = new HashSet<string>
-    {
-        "sample", "point", "line", "triangle", "texture", "sampler", "in", "out", "inout", "linear", "centroid",
-        "precise", "shared", "static", "uniform", "vector", "matrix", "string", "pass", "technique", "compile",
-        "register", "packoffset", "main", "run", "msk", "icb", "half", "double", "dword", "row_major", "column_major",
-    };
-
-    private readonly DirectXCompiledShader _dx;
-    private readonly ShaderParams _params;
-    private readonly SHDR _shdr;
-    private readonly Dictionary<int, CBuffer> _cbs = new Dictionary<int, CBuffer>();
-    private readonly Dictionary<int, Resource> _res = new Dictionary<int, Resource>();
+    private readonly DirectXCompiledShader _shader;
+    private readonly ShaderParams _parameters;
+    private readonly SHDR _code;
+    private readonly Dictionary<int, CBuffer> _cbuffers = new Dictionary<int, CBuffer>();
+    private readonly Dictionary<int, BoundResource> _resources = new Dictionary<int, BoundResource>();
     private readonly Dictionary<int, (string Name, bool Comparison)> _samplers = new Dictionary<int, (string, bool)>();
-    private readonly Dictionary<int, (int Count, int Components)> _xtemps = new Dictionary<int, (int, int)>();
-    private readonly Dictionary<int, string> _interp = new Dictionary<int, string>();
-    private readonly List<Element> _inputs = new List<Element>();
-    private readonly List<Element> _outputs = new List<Element>();
-    private uint[] _icb = Array.Empty<uint>();
-    private int _temps;
-    private int _flags;
+    private readonly Dictionary<int, (int Count, int Components)> _indexableTemps = new Dictionary<int, (int, int)>();
+    private readonly Dictionary<int, string> _interpolations = new Dictionary<int, string>();
+    private readonly List<SignatureElement> _inputs = new List<SignatureElement>();
+    private readonly List<SignatureElement> _outputs = new List<SignatureElement>();
+    private uint[] _immediateConstants = Array.Empty<uint>();
+    private int _tempCount;
+    private int _globalFlags;
     private readonly StringBuilder _body = new StringBuilder();
     private int _indent = 1;
     private bool _prepared;
     private IWriteHooks _hooks;
-    private int _cur;
-    private SHDRInstruction _curInst;
-    private readonly Dictionary<string, string> _operandTemps = new Dictionary<string, string>();
+    private int _instructionIndex;
+    private SHDRInstruction _instruction;
+    private readonly Dictionary<string, string> _editedOperandTexts = new Dictionary<string, string>();
 
     // The compile target, e.g. ps_5_0.
     public string Target { get; }
 
     // The bytecode was built without refactoringAllowed: compile with IEEE strictness.
-    public bool Strict => (_flags & 1) == 0;
+    public bool Strict => (_globalFlags & 1) == 0;
 
     public DxbcToHlsl(DirectXCompiledShader dx, ShaderParams param)
     {
-        _dx = dx;
-        _params = param;
-        _shdr = dx.Shdr;
-        string stage = _shdr.shaderType switch
+        _shader = dx;
+        _parameters = param;
+        _code = dx.Shdr;
+        string stage = _code.shaderType switch
         {
             DxType.Vertex => "vs",
             DxType.Pixel => "ps",
@@ -104,7 +53,7 @@ public partial class DxbcToHlsl
             DxType.Domain => "ds",
             _ => "cs",
         };
-        Target = $"{stage}_{_shdr.majorVersion}_{_shdr.minorVersion}";
+        Target = $"{stage}_{_code.majorVersion}_{_code.minorVersion}";
     }
 
     // Reads the declarations and signatures; the graph and Write both need them. Idempotent.
@@ -129,16 +78,16 @@ public partial class DxbcToHlsl
         _hooks = hooks;
         _body.Clear();
         _indent = 1;
-        var shdr = _shdr.shaderInstructions;
+        var shdr = _code.shaderInstructions;
         for (int i = 0; i < shdr.Count; i++)
         {
             if (!SHDRInstruction.IsDeclaration(shdr[i].opcode))
             {
-                _cur = i;
-                _curInst = shdr[i];
-                _operandTemps.Clear();
-                Emit(shdr[i]);
-                Lines(hooks?.After(i));
+                _instructionIndex = i;
+                _instruction = shdr[i];
+                _editedOperandTexts.Clear();
+                WriteInstruction(shdr[i]);
+                WriteLines(hooks?.After(i));
             }
         }
 
@@ -172,11 +121,11 @@ public partial class DxbcToHlsl
         sb.AppendLine();
         sb.AppendLine("void run()");
         sb.AppendLine("{");
-        for (int i = 0; i < _temps; i++)
+        for (int i = 0; i < _tempCount; i++)
         {
             sb.AppendLine($"    uint4 r{i} = 0;");
         }
-        foreach (var x in _xtemps.OrderBy(k => k.Key))
+        foreach (var x in _indexableTemps.OrderBy(k => k.Key))
         {
             sb.AppendLine($"    uint4 x{x.Key}[{x.Value.Count}];");
         }

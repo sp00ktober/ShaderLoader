@@ -1,5 +1,6 @@
 using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
@@ -8,7 +9,7 @@ public partial class DxbcToHlsl
 {
     private void WriteResources(StringBuilder sb)
     {
-        foreach (var cb in _cbs.Values.OrderBy(c => c.Slot))
+        foreach (var cb in _cbuffers.Values.OrderBy(c => c.Slot))
         {
             sb.AppendLine($"cbuffer {cb.Name} : register(b{cb.Slot})");
             sb.AppendLine("{");
@@ -18,23 +19,23 @@ public partial class DxbcToHlsl
             }
             foreach (var m in cb.Members)
             {
-                string scalar = m.Type == T.I ? "int" : m.Type == T.U ? "uint" : "float";
-                string type = m.Matrix ? $"{scalar}{m.Rows}x{m.Columns}" : m.Dim == 1 ? scalar : $"{scalar}{m.Dim}";
+                string scalar = m.Type == ScalarType.Int ? "int" : m.Type == ScalarType.UInt ? "uint" : "float";
+                string type = m.Matrix ? $"{scalar}{m.Rows}x{m.Columns}" : m.ComponentCount == 1 ? scalar : $"{scalar}{m.ComponentCount}";
                 string array = m.ArraySize > 0 ? $"[{m.ArraySize}]" : "";
                 if (m.RawRows)
                 {
                     type = "float4";
                     array = $"[{m.Registers * m.Count}]";
                 }
-                string offset = $"c{m.Start / 16}" + (m.Start % 16 != 0 ? "." + Swz[m.Start % 16 / 4] : "");
+                string offset = $"c{m.Start / 16}" + (m.Start % 16 != 0 ? "." + ComponentNames[m.Start % 16 / 4] : "");
                 sb.AppendLine($"    {type} {m.Name}{array} : packoffset({offset});");
             }
             sb.AppendLine("};");
         }
-        foreach (var r in _res.Values.OrderBy(r => r.Slot))
+        foreach (var r in _resources.Values.OrderBy(r => r.Slot))
         {
-            string ret = r.Return == T.I ? "int4" : r.Return == T.U ? "uint4" : "float4";
-            switch (r.Dim)
+            string ret = r.ReturnType == ScalarType.Int ? "int4" : r.ReturnType == ScalarType.UInt ? "uint4" : "float4";
+            switch (r.Dimension)
             {
                 case ResourceDimension.structured_buffer:
                     if (r.Stride == 4)
@@ -51,7 +52,7 @@ public partial class DxbcToHlsl
                     sb.AppendLine($"ByteAddressBuffer {r.Name} : register(t{r.Slot});");
                     break;
                 default:
-                    string kind = r.Dim switch
+                    string kind = r.Dimension switch
                     {
                         ResourceDimension.buffer => "Buffer",
                         ResourceDimension.texture1d => "Texture1D",
@@ -63,9 +64,9 @@ public partial class DxbcToHlsl
                         ResourceDimension.texture2darray => "Texture2DArray",
                         ResourceDimension.texture2dmsarray => "Texture2DMSArray",
                         ResourceDimension.texturecubearray => "TextureCubeArray",
-                        _ => throw new NotSupportedException($"resource dimension {r.Dim}"),
+                        _ => throw new NotSupportedException($"resource dimension {r.Dimension}"),
                     };
-                    string samples = (r.Dim == ResourceDimension.texture2dms || r.Dim == ResourceDimension.texture2dmsarray) && r.Samples > 0 ? $", {r.Samples}" : "";
+                    string samples = (r.Dimension == ResourceDimension.texture2dms || r.Dimension == ResourceDimension.texture2dmsarray) && r.Samples > 0 ? $", {r.Samples}" : "";
                     sb.AppendLine($"{kind}<{ret}{samples}> {r.Name} : register(t{r.Slot});");
                     break;
             }
@@ -74,14 +75,14 @@ public partial class DxbcToHlsl
         {
             sb.AppendLine($"{(s.Value.Comparison ? "SamplerComparisonState" : "SamplerState")} {s.Value.Name} : register(s{s.Key});");
         }
-        if (_icb.Length > 0)
+        if (_immediateConstants.Length > 0)
         {
-            int n = _icb.Length / 4;
+            int n = _immediateConstants.Length / 4;
             sb.AppendLine($"static const uint4 icb[{n}] =");
             sb.AppendLine("{");
             for (int i = 0; i < n; i++)
             {
-                sb.AppendLine($"    uint4(0x{_icb[4 * i]:x8}u, 0x{_icb[4 * i + 1]:x8}u, 0x{_icb[4 * i + 2]:x8}u, 0x{_icb[4 * i + 3]:x8}u),");
+                sb.AppendLine($"    uint4(0x{_immediateConstants[4 * i]:x8}u, 0x{_immediateConstants[4 * i + 1]:x8}u, 0x{_immediateConstants[4 * i + 2]:x8}u, 0x{_immediateConstants[4 * i + 3]:x8}u),");
             }
             sb.AppendLine("};");
         }
@@ -89,18 +90,18 @@ public partial class DxbcToHlsl
 
     private void WriteMain(StringBuilder sb)
     {
-        if ((_flags & 4) != 0)
+        if ((_globalFlags & 4) != 0)
         {
             sb.AppendLine("[earlydepthstencil]");
         }
         var args = new List<string>();
         foreach (var e in _inputs)
         {
-            args.Add($"{e.Interpolation}{ElementType(e)} {e.Var} : {e.Semantic}");
+            args.Add($"{e.Interpolation}{ElementType(e)} {e.Variable} : {e.Semantic}");
         }
         foreach (var e in _outputs)
         {
-            args.Add($"out {ElementType(e)} {e.Var} : {e.Semantic}");
+            args.Add($"out {ElementType(e)} {e.Variable} : {e.Semantic}");
         }
         sb.AppendLine("void main(");
         sb.AppendLine("    " + string.Join(",\n    ", args) + ")");
@@ -111,8 +112,8 @@ public partial class DxbcToHlsl
         }
         foreach (var e in _inputs.Where(e => e.Register >= 0))
         {
-            string value = e.SysValue == 9 ? $"asfloat(msk({e.Var}))" : e.Format == 3 ? e.Var : $"asfloat({e.Var})";
-            sb.AppendLine($"    v{e.Register}.{MaskText(e.Mask)} = {value};");
+            string value = e.IsFrontFace ? $"asfloat(msk({e.Variable}))" : e.Format == 3 ? e.Variable : $"asfloat({e.Variable})";
+            sb.AppendLine($"    v{e.Register}.{e.ComponentText} = {value};");
         }
         AppendLines(sb, _hooks?.After(HookPosition.Entry));
         foreach (int reg in OutputRegisters())
@@ -127,9 +128,9 @@ public partial class DxbcToHlsl
         AppendLines(sb, _hooks?.After(HookPosition.Exit));
         foreach (var e in _outputs)
         {
-            string value = e.Register < 0 ? "oDepth" : $"o{e.Register}.{MaskText(e.Mask)}";
+            string value = e.Register < 0 ? "oDepth" : $"o{e.Register}.{e.ComponentText}";
             value = e.Register < 0 || e.Format == 1 ? value : e.Format == 2 ? $"asint({value})" : $"asfloat({value})";
-            sb.AppendLine($"    {e.Var} = {value};");
+            sb.AppendLine($"    {e.Variable} = {value};");
         }
         sb.AppendLine("}");
     }
@@ -142,49 +143,12 @@ public partial class DxbcToHlsl
         }
     }
 
-    private static string ElementType(Element e)
+    private static string ElementType(SignatureElement e)
     {
-        if (e.SysValue == 9)
+        if (e.IsFrontFace)
         {
             return "bool";
         }
-        string scalar = e.Format == 1 ? "uint" : e.Format == 2 ? "int" : "float";
-        int width = Math.Max(1, e.Width);
-        return width == 1 ? scalar : $"{scalar}{width}";
-    }
-
-    private static string MaskText(int mask)
-    {
-        var sb = new StringBuilder();
-        for (int i = 0; i < 4; i++)
-        {
-            if ((mask >> i & 1) == 1)
-            {
-                sb.Append(Swz[i]);
-            }
-        }
-        return sb.ToString();
-    }
-
-    private static int PopCount(int mask)
-    {
-        int n = 0;
-        for (int i = 0; i < 4; i++)
-        {
-            n += mask >> i & 1;
-        }
-        return n;
-    }
-
-    private static int LowBit(int mask)
-    {
-        for (int i = 0; i < 4; i++)
-        {
-            if ((mask >> i & 1) == 1)
-            {
-                return i;
-            }
-        }
-        return 0;
+        return TypeName(e.Type, Math.Max(1, e.Width));
     }
 }

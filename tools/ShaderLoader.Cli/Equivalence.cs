@@ -120,10 +120,10 @@ public static class Equivalence
             var a = n.Args.Select(x => sums[x]).ToList();
             switch (n.Kind)
             {
-                case ValueKind.Constant when n.Type == null || n.Type == DxbcToHlsl.T.F:
+                case ValueKind.Constant when n.Type == null || n.Type == ScalarType.Float:
                     s = Constant(System.BitConverter.ToSingle(System.BitConverter.GetBytes(n.Bits), 0));
                     break;
-                case ValueKind.Neg when n.Type == DxbcToHlsl.T.F:
+                case ValueKind.Neg when n.Type == ScalarType.Float:
                     s = Scale(a[0], -1);
                     break;
                 case ValueKind.Add:

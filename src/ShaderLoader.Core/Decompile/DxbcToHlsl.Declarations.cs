@@ -3,6 +3,7 @@ using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassemble
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
 using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
@@ -11,19 +12,19 @@ public partial class DxbcToHlsl
 {
     private void ReadDeclarations()
     {
-        foreach (SHDRInstruction inst in _shdr.shaderInstructions)
+        foreach (SHDRInstruction inst in _code.shaderInstructions)
         {
             uint t0 = inst.tokens.Length > 0 ? inst.tokens[0] : 0;
             switch (inst.opcode)
             {
                 case Opcode.dcl_globalFlags:
-                    _flags = (int)((t0 >> 11) & 0x1fff);
+                    _globalFlags = (int)((t0 >> 11) & 0x1fff);
                     break;
                 case Opcode.dcl_temps:
-                    _temps = (int)inst.tokens[1];
+                    _tempCount = (int)inst.tokens[1];
                     break;
                 case Opcode.dcl_indexableTemp:
-                    _xtemps[(int)inst.tokens[1]] = ((int)inst.tokens[2], (int)inst.tokens[3]);
+                    _indexableTemps[(int)inst.tokens[1]] = ((int)inst.tokens[2], (int)inst.tokens[3]);
                     break;
                 case Opcode.dcl_constantbuffer:
                 {
@@ -42,12 +43,12 @@ public partial class DxbcToHlsl
                 {
                     int slot = inst.declData!.operands[0].arraySizes[0];
                     uint ret = inst.tokens[inst.tokens.Length - 1] & 0xf;
-                    _res[slot] = new Resource
+                    _resources[slot] = new BoundResource
                     {
                         Slot = slot,
                         Name = ResourceName(slot),
-                        Dim = (ResourceDimension)((t0 >> 11) & 0x1f),
-                        Return = ret == 3 ? T.I : ret == 4 ? T.U : T.F,
+                        Dimension = (ResourceDimension)((t0 >> 11) & 0x1f),
+                        ReturnType = ret == 3 ? ScalarType.Int : ret == 4 ? ScalarType.UInt : ScalarType.Float,
                         Samples = (int)((t0 >> 16) & 0x7f),
                     };
                     break;
@@ -55,11 +56,11 @@ public partial class DxbcToHlsl
                 case Opcode.dcl_resource_structured:
                 {
                     int slot = inst.declData!.operands[0].arraySizes[0];
-                    _res[slot] = new Resource
+                    _resources[slot] = new BoundResource
                     {
                         Slot = slot,
                         Name = ResourceName(slot),
-                        Dim = ResourceDimension.structured_buffer,
+                        Dimension = ResourceDimension.structured_buffer,
                         Stride = inst.declData.structuredStride,
                     };
                     break;
@@ -67,7 +68,7 @@ public partial class DxbcToHlsl
                 case Opcode.dcl_resource_raw:
                 {
                     int slot = inst.declData!.operands[0].arraySizes[0];
-                    _res[slot] = new Resource { Slot = slot, Name = ResourceName(slot), Dim = ResourceDimension.raw_buffer };
+                    _resources[slot] = new BoundResource { Slot = slot, Name = ResourceName(slot), Dimension = ResourceDimension.raw_buffer };
                     break;
                 }
                 case Opcode.dcl_input_ps:
@@ -76,13 +77,13 @@ public partial class DxbcToHlsl
                 {
                     var op = inst.declData!.operands.Length > 0 ? inst.declData.operands[0] : null;
                     int reg = op != null ? op.arraySizes[0] : (int)inst.tokens[2];
-                    _interp[reg] = Interpolation((int)((t0 >> 11) & 0xf));
+                    _interpolations[reg] = Interpolation((int)((t0 >> 11) & 0xf));
                     break;
                 }
                 case Opcode.customdata:
                     if ((t0 >> 11) == 3) // immediate constant buffer
                     {
-                        _icb = inst.tokens.Skip(2).ToArray();
+                        _immediateConstants = inst.tokens.Skip(2).ToArray();
                     }
                     break;
             }
@@ -110,8 +111,8 @@ public partial class DxbcToHlsl
     private void AddCBuffer(int slot, int size)
     {
         var cb = new CBuffer { Slot = slot, Size = size };
-        BufferBinding? binding = _params.ConstBindings.FirstOrDefault(b => b.Index == slot);
-        ConstantBuffer? unity = binding == null ? null : _params.ConstantBuffers.FirstOrDefault(c => c.Name == binding.Name);
+        BufferBinding? binding = _parameters.ConstBindings.FirstOrDefault(b => b.Index == slot);
+        ConstantBuffer? unity = binding == null ? null : _parameters.ConstantBuffers.FirstOrDefault(c => c.Name == binding.Name);
         if (unity == null)
         {
             cb.Raw = true;
@@ -119,14 +120,14 @@ public partial class DxbcToHlsl
         }
         else
         {
-            cb.Name = Ident(unity.Name.Replace("$", "")) + "_";
+            cb.Name = Identifier(unity.Name.Replace("$", "")) + "_";
             foreach (ConstantBufferParameter p in unity.CBParams)
             {
-                cb.Members.Add(new Member
+                cb.Members.Add(new CBufferMember
                 {
-                    Name = Ident(p.ParamName),
-                    Type = p.ParamType == ShaderParamType.Int || p.ParamType == ShaderParamType.Short ? T.I
-                        : p.ParamType == ShaderParamType.UInt || p.ParamType == ShaderParamType.Bool ? T.U : T.F,
+                    Name = Identifier(p.ParamName),
+                    Type = p.ParamType == ShaderParamType.Int || p.ParamType == ShaderParamType.Short ? ScalarType.Int
+                        : p.ParamType == ShaderParamType.UInt || p.ParamType == ShaderParamType.Bool ? ScalarType.UInt : ScalarType.Float,
                     Matrix = p.IsMatrix,
                     Rows = Math.Max(1, p.Rows),
                     Columns = Math.Max(1, p.Columns),
@@ -136,45 +137,30 @@ public partial class DxbcToHlsl
             }
             cb.Members.Sort((a, b) => a.Start.CompareTo(b.Start));
         }
-        _cbs[slot] = cb;
+        _cbuffers[slot] = cb;
     }
 
     private string ResourceName(int slot)
     {
-        TextureParameter? tex = _params.TextureParameters.FirstOrDefault(p => p.Index == slot);
+        TextureParameter? tex = _parameters.TextureParameters.FirstOrDefault(p => p.Index == slot);
         if (tex != null)
         {
-            return Ident(tex.Name);
+            return Identifier(tex.Name);
         }
-        BufferBinding? buf = _params.Buffers.FirstOrDefault(p => p.Index == slot);
-        return buf != null ? Ident(buf.Name) : UnlistedTexture(slot);
+        BufferBinding? buf = _parameters.Buffers.FirstOrDefault(p => p.Index == slot);
+        return buf != null ? Identifier(buf.Name) : UnlistedTexture(slot);
     }
 
     private string SamplerName(int slot)
     {
-        TextureParameter? tex = _params.TextureParameters.FirstOrDefault(p => p.SamplerIndex == slot);
-        return tex != null ? Ident("sampler" + tex.Name) : UnlistedSampler(slot);
-    }
-
-    private static string Ident(string name)
-    {
-        var sb = new StringBuilder();
-        foreach (char c in name)
-        {
-            sb.Append(char.IsLetterOrDigit(c) || c == '_' ? c : '_');
-        }
-        string s = sb.ToString();
-        if (s.Length == 0 || char.IsDigit(s[0]) || Reserved.Contains(s))
-        {
-            s = "_" + s;
-        }
-        return s;
+        TextureParameter? tex = _parameters.TextureParameters.FirstOrDefault(p => p.SamplerIndex == slot);
+        return tex != null ? Identifier("sampler" + tex.Name) : UnlistedSampler(slot);
     }
 
     private void ReadSignatures()
     {
-        ISGN? isgn = _dx.blocks.OfType<ISGN>().FirstOrDefault();
-        OSGN? osgn = _dx.blocks.OfType<OSGN>().FirstOrDefault();
+        ISGN? isgn = _shader.blocks.OfType<ISGN>().FirstOrDefault();
+        OSGN? osgn = _shader.blocks.OfType<OSGN>().FirstOrDefault();
         if (isgn != null)
         {
             foreach (var e in isgn.inputs)
@@ -189,13 +175,13 @@ public partial class DxbcToHlsl
                 _outputs.Add(MakeElement(e.name, e.index, e.sysValue, e.register, e.mask, e.format, "out_"));
             }
         }
-        _inputs.Sort((a, b) => a.Register != b.Register ? a.Register.CompareTo(b.Register) : a.First.CompareTo(b.First));
-        _outputs.Sort((a, b) => a.Register != b.Register ? a.Register.CompareTo(b.Register) : a.First.CompareTo(b.First));
-        if (_shdr.shaderType == DxType.Pixel)
+        _inputs.Sort((a, b) => a.Register != b.Register ? a.Register.CompareTo(b.Register) : a.FirstComponent.CompareTo(b.FirstComponent));
+        _outputs.Sort((a, b) => a.Register != b.Register ? a.Register.CompareTo(b.Register) : a.FirstComponent.CompareTo(b.FirstComponent));
+        if (_code.shaderType == DxType.Pixel)
         {
             foreach (var e in _inputs)
             {
-                if (e.SysValue == 0 && _interp.TryGetValue(e.Register, out string? mode))
+                if (e.SysValue == 0 && _interpolations.TryGetValue(e.Register, out string? mode))
                 {
                     e.Interpolation = mode;
                 }
@@ -203,15 +189,15 @@ public partial class DxbcToHlsl
         }
     }
 
-    private static Element MakeElement(string name, int index, int sysValue, int register, int mask, int format, string prefix)
+    private static SignatureElement MakeElement(string name, int index, int sysValue, int register, int mask, int format, string prefix)
     {
         bool numbered = !name.StartsWith("SV_", StringComparison.OrdinalIgnoreCase) || index > 0
             || name.Equals("SV_Target", StringComparison.OrdinalIgnoreCase);
         string semantic = numbered ? $"{name}{index}" : name;
-        return new Element
+        return new SignatureElement
         {
             Semantic = semantic,
-            Var = prefix + Ident(semantic),
+            Variable = prefix + Identifier(semantic),
             SysValue = sysValue,
             Register = register,
             Mask = mask & 0xf,
@@ -226,16 +212,16 @@ public partial class DxbcToHlsl
     // Members a relative index reaches are declared as float4 rows: any element type, any offset.
     private void MarkRawRows()
     {
-        foreach (SHDRInstruction inst in _shdr.shaderInstructions)
+        foreach (SHDRInstruction inst in _code.shaderInstructions)
         {
             foreach (var op in inst.operands)
             {
                 if (op.operand == Operand.ConstantBuffer && op.subOperands.Length > 1 && op.subOperands[1] != null
-                    && _cbs.TryGetValue(op.arraySizes[0], out var cb) && !cb.Raw)
+                    && _cbuffers.TryGetValue(op.arraySizes[0], out var cb) && !cb.Raw)
                 {
                     int addr = op.registerNumber * 16;
-                    Member? m = cb.Members.FirstOrDefault(x => addr >= x.Start && addr < x.End);
-                    if (m != null && (m.Matrix || m.Dim != 4 || m.ArraySize == 0))
+                    CBufferMember? m = cb.Members.FirstOrDefault(x => addr >= x.Start && addr < x.End);
+                    if (m != null && (m.Matrix || m.ComponentCount != 4 || m.ArraySize == 0))
                     {
                         m.RawRows = true;
                     }
