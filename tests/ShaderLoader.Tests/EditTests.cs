@@ -298,7 +298,7 @@ public partial class EditTests
     [TestMethod]
     public Task ReadAndZero() => Snapshot(Edited("Light", Light(), p =>
     {
-        p.Read("_Gain", "3.0");
+        p.ReplaceInput("_Gain", "3.0");
         p.Zero("_Other", "_NotThere");
     }));
 
@@ -308,7 +308,7 @@ public partial class EditTests
     {
         string hlsl = Edited("Light", Light(), p =>
         {
-            p.Read("_Gain", "-1");
+            p.ReplaceInput("_Gain", "-1");
             p.Values(ValueKind.Constant).Single(v => v.IsFloat).Replace("3");
         });
         StringAssert.Contains(hlsl, "((float)(-1))");
@@ -333,7 +333,7 @@ public partial class EditTests
             .Texture("Texture2D<float4>", "_Shadow")
             .Edit(p => true, p =>
             {
-                p.Read("_LightDir", "_My_Dirs[1]");
+                p.ReplaceInput("_LightDir", "_My_Dirs[1]");
                 p.Values(ValueKind.Saturate)[0].Replace("Scaled({0})");
                 p.Entry("weight = 2.0; run();");
             });
@@ -345,7 +345,7 @@ public partial class EditTests
     {
         var set = Set()
             .Edit(p => true, p => p.Zero("_Other"))
-            .Variant(p => p.Is(Stage.Pixel, "FORWARDBASE", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => p.Read("_Gain", "0.25"));
+            .Variant(p => p.Is(Stage.Pixel, "FORWARDBASE", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => p.ReplaceInput("_Gain", "0.25"));
         var result = set.Apply(new[] { Source("Light", Light()) }).ToList();
         Assert.AreEqual(2, result.Count);
         Assert.AreEqual(0, result[0].AddedKeywords.Length);
@@ -400,8 +400,8 @@ void Suns() {
             var amount = p.Factors("_Use").One();
             var colors = p.Values(ValueKind.Input).Where(v => v.Leaves.Contains("_SunColor")).OrderBy(v => v.Order).ToList();
             Assert.AreEqual(3, colors.Count);
-            p.Read("_SunDir", "sunDir");
-            p.Read("_SunColor", "sunColor");
+            p.ReplaceInput("_SunDir", "sunDir");
+            p.ReplaceInput("_SunColor", "sunColor");
             lit.Replace("Lit({0})");
             amount.Replace("Amount({0})");
             for (int i = 0; i < 3; i++)
@@ -538,7 +538,7 @@ void Suns() {
     [TestMethod]
     public void ReadOfAMissingInputThrows()
     {
-        var e = Throws("Light", Light(), p => p.Read("_Nope", "1.0"));
+        var e = Throws("Light", Light(), p => p.ReplaceInput("_Nope", "1.0"));
         StringAssert.Contains(e.Message, "_Nope");
     }
 

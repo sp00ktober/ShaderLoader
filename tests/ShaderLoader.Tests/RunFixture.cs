@@ -49,7 +49,7 @@ internal sealed class RunFixture : IDisposable
 
     // A set that tints the pixel programs of these shaders.
     public static EditSet Tint(string id, params string[] shaders) =>
-        new EditSet(id, shaders.Select(Study.Name).ToArray()).Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", "float4(1, 0, 0, 1)"));
+        new EditSet(id, shaders.Select(Study.Name).ToArray()).Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", "float4(1, 0, 0, 1)"));
 
     public static ShaderBuilder Builder(string data) => new ShaderBuilder(data, Study.Template);
 

@@ -73,7 +73,7 @@ Values are scalars in static single assignment form, taken from the instruction 
 ### Replacements
 | Call | Effect |
 |---|---|
-| `p.Read(input, expr)` | every read of the member gives `expr`, cast to the member's type |
+| `p.ReplaceInput(input, expr)` | every read of the member gives `expr`, cast to the member's type |
 | `p.Zero(names...)` | members read zero and textures sample zero; a name the program lacks is skipped |
 | `v.Replace(expr, args...)` | the value becomes `expr` for all its uses. `{0}` is the game's value, `{1}`... the args (other values) |
 | `v.Replace(uses, expr, args...)` | the same, for these uses only |
@@ -85,11 +85,11 @@ Values are scalars in static single assignment form, taken from the instruction 
   is not). Only floats can be replaced. Otherwise the call throws.
 - A single use can't be replaced at an `if`/`else` join, in an index, or where several values share one read, such as
   texture coordinates: replace the value.
-- `Covers` counts replaced values only, not `Read` and `Zero`.
+- `Covers` counts replaced values only, not `ReplaceInput` and `Zero`.
 
 ## Several suns in one pass
 `run()` may be called more than once, so a loop over suns needs nothing special. The prelude makes the sun's inputs statics
-(`p.Read("_SunDir", "sunDir")`), replaces each per-sun term by a function that collects it, and sets the entry:
+(`p.ReplaceInput("_SunDir", "sunDir")`), replaces each per-sun term by a function that collects it, and sets the entry:
 ```hlsl
 static bool gather; static float weight, lit;
 float Lit(float x) { if (gather) { lit += weight * x; return x; } return lit; }

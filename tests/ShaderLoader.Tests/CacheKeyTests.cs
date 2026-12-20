@@ -86,7 +86,7 @@ public class CacheKeyTests
     public void AnUncoveredTypeIsNamedByItsField()
     {
         object holder = new Random(1);
-        var note = NoteOf(new EditSet("k", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", holder == null ? "float4(0, 0, 0, 0)" : "float4(1, 0, 0, 1)")));
+        var note = NoteOf(new EditSet("k", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", holder == null ? "float4(0, 0, 0, 0)" : "float4(1, 0, 0, 1)")));
         StringAssert.Contains(note, "holder");
         StringAssert.Contains(note, "System.Random");
     }
@@ -95,7 +95,7 @@ public class CacheKeyTests
     public void AnUncoveredElementIsNamedWithItsIndex()
     {
         var items = new List<object> { "a", new Random(1) };
-        var note = NoteOf(new EditSet("k", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", items.Count == 2 ? "float4(1, 0, 0, 1)" : "float4(0, 0, 0, 0)")));
+        var note = NoteOf(new EditSet("k", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", items.Count == 2 ? "float4(1, 0, 0, 1)" : "float4(0, 0, 0, 0)")));
         StringAssert.Contains(note, "items[1]");
     }
 
@@ -105,7 +105,7 @@ public class CacheKeyTests
         using var f = new RunFixture();
         object holder = new Random(1);
         EditSet Uncacheable() => new EditSet("odd", Study.Name("InputsBase"), Study.Name("InputsVec"))
-            .Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", holder == null ? "float4(0, 0, 0, 0)" : "float4(1, 0, 0, 1)"));
+            .Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", holder == null ? "float4(0, 0, 0, 0)" : "float4(1, 0, 0, 1)"));
         var first = f.Run(new[] { Uncacheable() });
         var second = f.Run(new[] { Uncacheable() });
         Assert.IsTrue(second.Values.All(r => r.Ok && !r.Cached));
@@ -121,7 +121,7 @@ public class CacheKeyTests
     {
         using var f = new RunFixture();
         var names = new[] { "float4(1, 0, 0, 1)" };
-        EditSet Covered() => new EditSet("ok", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", names[0]));
+        EditSet Covered() => new EditSet("ok", Study.Name("InputsBase")).Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", names[0]));
         f.Run(new[] { Covered() });
         var second = f.Run(new[] { Covered() });
         Assert.IsTrue(second.Values.All(r => r.Cached && r.Warning == null));

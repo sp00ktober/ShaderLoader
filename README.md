@@ -24,7 +24,7 @@ public sealed class MyMod : BaseUnityPlugin
     private void Awake()
     {
         Shaders.Add(new EditSet("my.mod", "VF Shaders/Forward/PBR Standard")
-            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.Read("_Color", "_Color * float4(1, 0.3, 0.3, 1)")));
+            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.ReplaceInput("_Color", "_Color * float4(1, 0.3, 0.3, 1)")));
         Shaders.Ready += () => { var shader = Shaders.Built("VF Shaders/Forward/PBR Standard"); /* null: the game's own, see Shaders.Error */ };
     }
 }

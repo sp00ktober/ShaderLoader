@@ -75,7 +75,7 @@ internal sealed class EditPlan : IWriteHooks
     {
         if (!Owner.Code.HasMember(name))
         {
-            throw Owner.Fail($"Read(\"{name}\"): the program has no such input");
+            throw Owner.Fail($"ReplaceInput(\"{name}\"): the program has no such input");
         }
         _inputExpressions[name] = expression;
     }

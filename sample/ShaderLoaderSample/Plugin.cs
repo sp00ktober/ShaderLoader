@@ -24,5 +24,5 @@ public sealed class Plugin : BaseUnityPlugin
     // The whole mod: the albedo color of the lit pass, times a red.
     public static EditSet Tint() =>
         new EditSet("shaderloader.sample", Target)
-            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.Read("_Color", "_Color * float4(1.0, 0.3, 0.3, 1.0)"));
+            .Edit(p => p.Is(Stage.Pixel, "FORWARDBASE"), p => p.ReplaceInput("_Color", "_Color * float4(1.0, 0.3, 0.3, 1.0)"));
 }
