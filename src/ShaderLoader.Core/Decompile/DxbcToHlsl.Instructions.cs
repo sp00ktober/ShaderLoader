@@ -131,8 +131,7 @@ public partial class DxbcToHlsl
                 WriteSineCosine(instruction);
                 break;
             case Opcode.udiv:
-                WriteAssignment(operands[0], components => $"{Paren(OperandText(operands[2], components, UInt))} / {Paren(OperandText(operands[3], components, UInt))}", UInt, false);
-                WriteAssignment(operands[1], components => $"{Paren(OperandText(operands[2], components, UInt))} % {Paren(OperandText(operands[3], components, UInt))}", UInt, false);
+                WriteUnsignedDivision(instruction);
                 break;
             case Opcode.sample:
             case Opcode.sample_l:
@@ -254,6 +253,25 @@ public partial class DxbcToHlsl
     }
 
     // The angle is read once for both results.
+    // With both results live the first may overwrite an operand the second reads, so the operands are read once, first.
+    private void WriteUnsignedDivision(SHDRInstruction instruction)
+    {
+        var operands = instruction.operands;
+        bool both = operands[0].operand != Operand.Null && operands[1].operand != Operand.Null;
+        if (!both)
+        {
+            WriteAssignment(operands[0], components => $"{Paren(OperandText(operands[2], components, UInt))} / {Paren(OperandText(operands[3], components, UInt))}", UInt, false);
+            WriteAssignment(operands[1], components => $"{Paren(OperandText(operands[2], components, UInt))} % {Paren(OperandText(operands[3], components, UInt))}", UInt, false);
+            return;
+        }
+        OpenBlock();
+        WriteLine($"uint4 dividend = {OperandText(operands[2], ComponentRange(4), UInt)};");
+        WriteLine($"uint4 divisor = {OperandText(operands[3], ComponentRange(4), UInt)};");
+        WriteAssignment(operands[0], components => $"dividend.{Swizzle(components)} / divisor.{Swizzle(components)}", UInt, false);
+        WriteAssignment(operands[1], components => $"dividend.{Swizzle(components)} % divisor.{Swizzle(components)}", UInt, false);
+        CloseBlock();
+    }
+
     private void WriteSineCosine(SHDRInstruction instruction)
     {
         var operands = instruction.operands;
