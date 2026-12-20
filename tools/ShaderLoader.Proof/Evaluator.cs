@@ -83,7 +83,7 @@ internal static class Evaluator
                 return Val.Bits(node.Bits);
             case ValueKind.Input:
             case ValueKind.Interpolant:
-                return Input(node.Name, node.Comp == -1 && arguments.Length > 0 ? (int)arguments[0].AsBits : node.Comp, seed);
+                return Input(node.Name, node.Component == -1 && arguments.Length > 0 ? (int)arguments[0].AsBits : node.Component, seed);
             case ValueKind.Add:
                 return Val.Float(arguments[0].AsFloat + arguments[1].AsFloat);
             case ValueKind.Mul:
@@ -91,9 +91,9 @@ internal static class Evaluator
             case ValueKind.Div:
                 return Val.Float(arguments[0].AsFloat / arguments[1].AsFloat);
             case ValueKind.Neg:
-                return node.Type == DxbcToHlsl.T.F ? Val.Float(-arguments[0].AsFloat) : Val.Bits((uint)(-(int)arguments[0].AsBits));
+                return node.Type == ScalarType.Float ? Val.Float(-arguments[0].AsFloat) : Val.Bits((uint)(-(int)arguments[0].AsBits));
             case ValueKind.Abs:
-                return node.Type == DxbcToHlsl.T.F ? Val.Float(Math.Abs(arguments[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)arguments[0].AsBits));
+                return node.Type == ScalarType.Float ? Val.Float(Math.Abs(arguments[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)arguments[0].AsBits));
             case ValueKind.Saturate:
                 return Val.Float(double.IsNaN(arguments[0].AsFloat) ? 0 : Math.Min(1, Math.Max(0, arguments[0].AsFloat)));
             case ValueKind.Dot:
@@ -101,7 +101,7 @@ internal static class Evaluator
             case ValueKind.Select:
                 return arguments[0].AsBits != 0 ? arguments[1] : arguments[2];
             case ValueKind.Texture:
-                return Val.Float(Smooth(node.Name, node.Comp, node.Op, node.Args.Select((x, i) => node.In[i].Required == DxbcToHlsl.T.F ? arguments[i].AsFloat : (int)arguments[i].AsBits)));
+                return Val.Float(Smooth(node.Name, node.Component, node.Operation, node.Args.Select((x, i) => node.Operands[i].Required == ScalarType.Float ? arguments[i].AsFloat : (int)arguments[i].AsBits)));
             default:
                 return Op(node, arguments);
         }
@@ -110,8 +110,8 @@ internal static class Evaluator
     private static double DotProduct(Node node, Val[] arguments)
     {
         double sum = 0;
-        for (int i = 0; i < node.ArgsA; i++)
-            sum += arguments[i].AsFloat * arguments[node.ArgsA + i].AsFloat;
+        for (int i = 0; i < node.FirstSideCount; i++)
+            sum += arguments[i].AsFloat * arguments[node.FirstSideCount + i].AsFloat;
         return sum;
     }
 
@@ -141,7 +141,7 @@ internal static class Evaluator
     {
         double f0 = arguments.Length > 0 ? arguments[0].AsFloat : 0, f1 = arguments.Length > 1 ? arguments[1].AsFloat : 0;
         uint u0 = arguments.Length > 0 ? arguments[0].AsBits : 0, u1 = arguments.Length > 1 ? arguments[1].AsBits : 0, u2 = arguments.Length > 2 ? arguments[2].AsBits : 0, u3 = arguments.Length > 3 ? arguments[3].AsBits : 0;
-        switch (node.Op)
+        switch (node.Operation)
         {
             case "min": return Val.Float(Math.Min(f0, f1));
             case "max": return Val.Float(Math.Max(f0, f1));
@@ -217,9 +217,9 @@ internal static class Evaluator
             case "ld_structured":
             case "ld_raw":
             case "icb":
-                return Val.Float(Smooth(node.Name + node.Op, 0, node.Op, arguments.Select(x => (double)(int)x.AsBits)));
+                return Val.Float(Smooth(node.Name + node.Operation, 0, node.Operation, arguments.Select(x => (double)(int)x.AsBits)));
             case "xload": return arguments[1 + (int)Math.Min(u0, (uint)(arguments.Length - 2))];
-            case "xstore": return u2 == node.Comp ? arguments[1] : arguments[0];
+            case "xstore": return u2 == node.Component ? arguments[1] : arguments[0];
         }
         return null;
     }

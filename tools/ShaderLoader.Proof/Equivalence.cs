@@ -121,10 +121,10 @@ public static class Equivalence
             var a = node.Args.Select(x => sums[x]).ToList();
             switch (node.Kind)
             {
-                case ValueKind.Constant when node.Type == null || node.Type == DxbcToHlsl.T.F:
+                case ValueKind.Constant when node.Type == null || node.Type == ScalarType.Float:
                     s = Constant(BitConverter.ToSingle(BitConverter.GetBytes(node.Bits), 0));
                     break;
-                case ValueKind.Neg when node.Type == DxbcToHlsl.T.F:
+                case ValueKind.Neg when node.Type == ScalarType.Float:
                     s = Scale(a[0], -1);
                     break;
                 case ValueKind.Add:
@@ -139,26 +139,26 @@ public static class Equivalence
                 case ValueKind.Dot:
                 {
                     s = new Sum();
-                    for (int i = 0; i < node.ArgsA; i++)
+                    for (int i = 0; i < node.FirstSideCount; i++)
                     {
-                        s = Add(s, Multiply(a[i], a[node.ArgsA + i]));
+                        s = Add(s, Multiply(a[i], a[node.FirstSideCount + i]));
                     }
                     break;
                 }
                 default:
-                    if (node.Kind == ValueKind.Op && node.Op == "rcp")
+                    if (node.Kind == ValueKind.Op && node.Operation == "rcp")
                     {
                         s = Atom(Sequence(new[] { Text("rcp"), Of(a[0]) }));
                         break;
                     }
                     // Anything else is an atom of its own kind and what it is computed from.
-                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Op)), Mix(Text(node.Name), (ulong)(node.Comp + 1)));
+                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Operation)), Mix(Text(node.Name), (ulong)(node.Component + 1)));
                     if (node.Kind == ValueKind.Constant)
                     {
                         h = Mix(h, node.Bits);
                     }
                     var parts = a.Select(Of).ToList();
-                    if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Op))
+                    if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Operation))
                     {
                         parts.Sort();
                     }
@@ -177,7 +177,7 @@ public static class Equivalence
         foreach (Node node in graph.Nodes)
         {
             var args = node.Args.Select(a => hash[a]).ToList();
-            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Op)), Mix(Text(node.Name), (ulong)(node.Comp + 1)));
+            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Operation)), Mix(Text(node.Name), (ulong)(node.Component + 1)));
             if (node.Kind == ValueKind.Constant)
             {
                 h = Mix(h, node.Bits);
@@ -185,13 +185,13 @@ public static class Equivalence
             if (node.Kind == ValueKind.Dot)
             {
                 // The two sides are symmetric; each side keeps its order.
-                ulong a = Sequence(args.Take(node.ArgsA)), b = Sequence(args.Skip(node.ArgsA));
+                ulong a = Sequence(args.Take(node.FirstSideCount)), b = Sequence(args.Skip(node.FirstSideCount));
                 h = Mix(h, Math.Min(a, b));
                 h = Mix(h, Math.Max(a, b));
             }
             else
             {
-                if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Op))
+                if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Operation))
                 {
                     args.Sort();
                 }
