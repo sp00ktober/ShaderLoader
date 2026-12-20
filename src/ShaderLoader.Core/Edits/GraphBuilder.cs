@@ -161,7 +161,7 @@ internal sealed class GraphBuilder
         return m;
     }
 
-    private static bool Negated(SHDRInstructionOperand op) => DxbcToHlsl.Modifiers(op).Neg;
+    private static bool Negated(SHDRInstructionOperand op) => DxbcToHlsl.Modifiers(op).Negate;
 
     // The value an operand component reads before its modifiers. Reads of registers give the stored value; the others a
     // leaf of their own (a constant buffer member, a constant), or the program's shared leaf for a stage input.
@@ -189,7 +189,7 @@ internal sealed class GraphBuilder
                 }
                 break;
             case Operand.Input:
-                return StageInput(_c.InputRegisterOf(op), sc);
+                return StageInput(DxbcToHlsl.InputRegisterOf(op), sc);
             case Operand.InputPrimitiveID:
                 return SystemInput("SV_PrimitiveID");
             case Operand.InputCoverageMask:
@@ -298,15 +298,15 @@ internal sealed class GraphBuilder
 
     private Dest Dst(SHDRInstructionOperand op)
     {
-        int[] comps = op.components == 4 && op.componentMode == 0 ? op.swizzle : new[] { 0 };
+        int[] comps = DxbcToHlsl.DestinationComponents(op);
+        if (DxbcToHlsl.IsDepth(op))
+        {
+            return new Dest { Kind = 'd', Comps = new[] { 0 } };
+        }
         switch (op.operand)
         {
             case Operand.Null:
                 return null;
-            case Operand.OutputDepth:
-            case Operand.OutputDepthGreaterEqual:
-            case Operand.OutputDepthLessEqual:
-                return new Dest { Kind = 'd', Comps = new[] { 0 } };
             case Operand.Temp:
                 return new Dest { Kind = 'r', Reg = op.arraySizes[0], Comps = comps };
             case Operand.Output:
@@ -365,7 +365,7 @@ internal sealed class GraphBuilder
     }
 
     // A computed value r of component comp (-1: shared by the destination's components), as stored: saturated or not.
-    private Node Finish(Node r, int comp, StageRole role, bool sat)
+    private Node Finish(Node r, int comp, InnerRole role, bool sat)
     {
         r.Staged = true;
         r.StageComp = comp;
@@ -410,7 +410,7 @@ internal sealed class GraphBuilder
                 Dot(4, sat);
                 break;
             case Opcode.sincos:
-                foreach (var (index, name, role) in new[] { (0, "sin", StageRole.Pre), (1, "cos", StageRole.Pre2) })
+                foreach (var (index, name, role) in new[] { (0, "sin", InnerRole.Result), (1, "cos", InnerRole.SecondResult) })
                 {
                     Dest d = Dst(ops[index]);
                     if (d == null)
@@ -433,7 +433,7 @@ internal sealed class GraphBuilder
                     }
                     foreach (int c in d.Comps)
                     {
-                        Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, new[] { Shared(Read(2, c, ScalarType.UInt)), Shared(Read(3, c, ScalarType.UInt)) }), c, StageRole.Pre, false));
+                        Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, new[] { Shared(Read(2, c, ScalarType.UInt)), Shared(Read(3, c, ScalarType.UInt)) }), c, InnerRole.Result, false));
                     }
                 }
                 break;
@@ -527,7 +527,7 @@ internal sealed class GraphBuilder
             {
                 args.Add(Read(destinationOperand + 1 + i, c, operation.Sources[i]));
             }
-            Store(destination, c, Finish(Make(kind, operation.Result, _inst.opcode.ToString(), args), c, StageRole.Pre, saturate));
+            Store(destination, c, Finish(Make(kind, operation.Result, _inst.opcode.ToString(), args), c, InnerRole.Result, saturate));
         }
     }
 
@@ -560,7 +560,7 @@ internal sealed class GraphBuilder
         {
             Arg cond = Read(1, c, ScalarType.UInt), a = Read(2, c, t), b = Read(3, c, t);
             Node n = Make(ValueKind.Select, Merge(a.N.Type, b.N.Type), "movc", new[] { cond, a, b });
-            Store(d, c, Finish(n, c, StageRole.Pre, sat));
+            Store(d, c, Finish(n, c, InnerRole.Result, sat));
         }
     }
 
@@ -576,9 +576,9 @@ internal sealed class GraphBuilder
             Node product = Make(ValueKind.Mul, ScalarType.Float, "mad", new[] { Read(1, c, ScalarType.Float), Read(2, c, ScalarType.Float) });
             product.Staged = true;
             product.StageComp = c;
-            product.Role = StageRole.Mul;
-            Node sum = Make(ValueKind.Add, ScalarType.Float, "mad", new[] { A(product, Site.Stage(_ord, c, StageRole.Mul), ScalarType.Float), Read(3, c, ScalarType.Float) });
-            Store(d, c, Finish(sum, c, StageRole.Pre, sat));
+            product.Role = InnerRole.Product;
+            Node sum = Make(ValueKind.Add, ScalarType.Float, "mad", new[] { A(product, Site.Stage(_ord, c, InnerRole.Product), ScalarType.Float), Read(3, c, ScalarType.Float) });
+            Store(d, c, Finish(sum, c, InnerRole.Result, sat));
         }
     }
 
@@ -608,10 +608,10 @@ internal sealed class GraphBuilder
         {
             dot.Staged = true;
             dot.StageComp = -1;
-            dot.Role = StageRole.Dot;
-            result = Make(ValueKind.Neg, ScalarType.Float, "", new[] { A(dot, Site.Stage(_ord, -1, StageRole.Dot), ScalarType.Float) });
+            dot.Role = InnerRole.Dot;
+            result = Make(ValueKind.Neg, ScalarType.Float, "", new[] { A(dot, Site.Stage(_ord, -1, InnerRole.Dot), ScalarType.Float) });
         }
-        Node stored = Finish(result, -1, StageRole.Pre, sat);
+        Node stored = Finish(result, -1, InnerRole.Result, sat);
         foreach (int c in d.Comps)
         {
             Store(d, c, stored);
@@ -661,7 +661,7 @@ internal sealed class GraphBuilder
         }
         if (scalar)
         {
-            Node stored = Finish(One(0), -1, StageRole.Pre, sat);
+            Node stored = Finish(One(0), -1, InnerRole.Result, sat);
             foreach (int c in d.Comps)
             {
                 Store(d, c, stored);
@@ -670,7 +670,7 @@ internal sealed class GraphBuilder
         }
         foreach (int c in d.Comps)
         {
-            Store(d, c, Finish(One(c), c, StageRole.Pre, sat));
+            Store(d, c, Finish(One(c), c, InnerRole.Result, sat));
         }
     }
 
@@ -702,7 +702,7 @@ internal sealed class GraphBuilder
             }
             Node t = Make(ValueKind.Texture, r.ReturnType, _inst.opcode.ToString(), args, r.Name);
             t.Comp = swz[c];
-            Store(d, c, Finish(t, c, StageRole.Pre, false));
+            Store(d, c, Finish(t, c, InnerRole.Result, false));
         }
     }
 
@@ -719,7 +719,7 @@ internal sealed class GraphBuilder
         foreach (int c in d.Comps)
         {
             var args = sources.Select(s => Shared(Read(s.Op, s.Position, ScalarType.UInt))).ToList();
-            Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, args, buffer), c, StageRole.Pre, false));
+            Store(d, c, Finish(Make(ValueKind.Op, ScalarType.UInt, name, args, buffer), c, InnerRole.Result, false));
         }
     }
 
@@ -736,7 +736,7 @@ internal sealed class GraphBuilder
         foreach (int c in d.Comps)
         {
             Node n = Make(ValueKind.Op, type, "resinfo", new[] { Shared(Read(1, 0, ScalarType.UInt)) }, resource);
-            Store(d, c, Finish(n, c, StageRole.Pre, _inst.saturated && type == ScalarType.Float));
+            Store(d, c, Finish(n, c, InnerRole.Result, _inst.saturated && type == ScalarType.Float));
         }
     }
 

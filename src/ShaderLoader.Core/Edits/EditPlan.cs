@@ -48,7 +48,7 @@ internal sealed class EditPlan : IWriteHooks
     // Tables for the printer.
     private readonly Dictionary<(int Inst, int Op, int Position), Repl[]> _reads = new Dictionary<(int, int, int), Repl[]>();
     private readonly HashSet<(int Inst, int Op, int Slot)> _touchedOperands = new HashSet<(int, int, int)>();
-    private readonly Dictionary<(int Inst, int Comp, StageRole Role), (Node Node, Repl Repl)> _stages = new Dictionary<(int, int, StageRole), (Node, Repl)>();
+    private readonly Dictionary<(int Inst, int Comp, InnerRole Role), (Node Node, Repl Repl)> _stages = new Dictionary<(int, int, InnerRole), (Node, Repl)>();
     private readonly Dictionary<int, List<string>> _after = new Dictionary<int, List<string>>();
 
     public Program Owner;
@@ -400,31 +400,31 @@ internal sealed class EditPlan : IWriteHooks
 
     public string EntryStatement => _entry;
 
-    public string ReadMember(string name) => _members.TryGetValue(name, out string expr) ? expr : null;
+    public string InputExpression(string name) => _members.TryGetValue(name, out string expr) ? expr : null;
 
-    public bool ZeroMember(string name) => _zero.Contains(name);
+    public bool IsZeroed(string name) => _zero.Contains(name);
 
-    public bool ZeroTexture(string name) => _zero.Contains(name);
+    public bool EditsOperand(int inst, int operand) => _touchedOperands.Contains((inst, operand, -1));
 
-    public bool Touches(int inst, int operand, int slot) => _touchedOperands.Contains((inst, operand, slot));
+    public bool EditsOperand(int inst, int operand, ReadStep step) => _touchedOperands.Contains((inst, operand, (int)step));
 
-    public string Read(int inst, int operand, int position, int slot, string game) =>
-        _reads.TryGetValue((inst, operand, position), out Repl[] slots) && slots[slot] != null ? Expand(slots[slot], game) : null;
+    public string EditedRead(int inst, int operand, int position, ReadStep step, string game) =>
+        _reads.TryGetValue((inst, operand, position), out Repl[] slots) && slots[(int)step] != null ? Expand(slots[(int)step], game) : null;
 
-    public bool Touched(int inst, int comp, StageRole role) => _stages.ContainsKey((inst, comp, role));
+    public bool EditsInner(int inst, int comp, InnerRole role) => _stages.ContainsKey((inst, comp, role));
 
-    public string Stage(int inst, int comp, StageRole role, string game)
+    public string EditedInner(int inst, int comp, InnerRole role, string game)
     {
         var s = _stages[(inst, comp, role)];
         // The game's text of a negated dot is the negation of the unsigned dot the edit sees.
-        if (role == StageRole.Dot && s.Node.Sign < 0)
+        if (role == InnerRole.Dot && s.Node.Sign < 0)
         {
             return $"-{Paren(Expand(s.Repl, $"-{Paren(game)}"))}";
         }
         return Expand(s.Repl, game);
     }
 
-    public IEnumerable<string> After(int pos) => _after.TryGetValue(pos, out var lines) ? lines : null;
+    public IEnumerable<string> StatementsAfter(int pos) => _after.TryGetValue(pos, out var lines) ? lines : null;
 
     public IEnumerable<string> Locals(DxbcToHlsl code)
     {

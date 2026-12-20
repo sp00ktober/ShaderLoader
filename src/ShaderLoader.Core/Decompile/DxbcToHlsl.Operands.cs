@@ -1,313 +1,198 @@
 using System.Globalization;
-using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using static ShaderLoader.Decompile.HlslText;
+using static ShaderLoader.Decompile.ScalarType;
 
 namespace ShaderLoader.Decompile;
 
-// Operands as typed HLSL expressions and destinations.
+// Operands as typed HLSL expressions, and destinations.
 public partial class DxbcToHlsl
 {
-    // The source component each destination component reads.
-    internal static int[] SourceComponents(SHDRInstructionOperand op, int[] comps)
+    // The source component each of the given destination components reads.
+    internal static int[] SourceComponents(SHDRInstructionOperand operand, int[] components)
     {
-        var sel = new int[comps.Length];
-        for (int i = 0; i < comps.Length; i++)
+        var selection = new int[components.Length];
+        for (int i = 0; i < components.Length; i++)
         {
-            int c = comps[i];
-            if (op.components == 4)
+            int component = components[i];
+            if (operand.components == 4)
             {
-                sel[i] = op.componentMode switch
+                selection[i] = operand.componentMode switch
                 {
-                    1 => op.swizzle[c],
-                    2 => op.swizzle[0],
-                    _ => op.swizzle.Length > 0 ? op.swizzle[Math.Min(i, op.swizzle.Length - 1)] : c,
+                    1 => operand.swizzle[component],
+                    2 => operand.swizzle[0],
+                    _ => operand.swizzle.Length > 0 ? operand.swizzle[Math.Min(i, operand.swizzle.Length - 1)] : component,
                 };
             }
             else
             {
-                sel[i] = op.components == 1 ? 0 : c;
+                selection[i] = operand.components == 1 ? 0 : component;
             }
         }
-        return sel;
+        return selection;
     }
 
-    private static int[] Range(int n) => Enumerable.Range(0, n).ToArray();
+    private static int[] ComponentRange(int count) => Enumerable.Range(0, count).ToArray();
 
-    private string OperandText(SHDRInstructionOperand op, int[] comps, ScalarType t)
+    // The components an instruction stores: the destination's mask, or the one of a scalar.
+    internal static int[] DestinationComponents(SHDRInstructionOperand operand) =>
+        operand.components == 4 && operand.componentMode == 0 ? operand.swizzle : new[] { 0 };
+
+    internal static bool IsDepth(SHDRInstructionOperand operand) =>
+        operand.operand == Operand.OutputDepth || operand.operand == Operand.OutputDepthGreaterEqual || operand.operand == Operand.OutputDepthLessEqual;
+
+    // An index that is a register plus an immediate, not an immediate alone.
+    internal static bool IsRelative(SHDRInstructionOperand operand) => operand.subOperands.Length > 1 && operand.subOperands[1] != null;
+
+    // The first component of the operand, as the type.
+    private string OperandText(SHDRInstructionOperand operand, ScalarType type) => OperandText(operand, new[] { 0 }, type);
+
+    private string OperandText(SHDRInstructionOperand operand, int[] components, ScalarType type)
     {
-        int index = _hooks == null ? -1 : _instruction.operands.IndexOf(op);
-        if (index >= 0 && _hooks.Touches(_instructionIndex, index, -1))
+        int operandIndex = _hooks == null ? -1 : _instruction.operands.IndexOf(operand);
+        if (operandIndex >= 0 && _hooks.EditsOperand(_instructionIndex, operandIndex))
         {
-            return EditedText(op, index, comps, t);
+            return EditedText(operand, operandIndex, components, type);
         }
-        return WithModifiers(op, UnmodifiedText(op, comps, t));
+        return WithModifiers(operand, UnmodifiedText(operand, components, type));
     }
 
     // The operand with replaced source components: read into a variable of bits, like registers (so the compiler folds as
     // it does for them), which the replacements change component by component, so the rest of the instruction keeps its
     // own form. One variable per operand and components.
-    private string EditedText(SHDRInstructionOperand op, int index, int[] comps, ScalarType t)
+    private string EditedText(SHDRInstructionOperand operand, int operandIndex, int[] components, ScalarType type)
     {
-        string key = $"{index}:{string.Join(",", comps)}";
+        string key = $"{operandIndex}:{string.Join(",", components)}";
         if (!_editedOperandTexts.TryGetValue(key, out string text))
         {
-            (bool abs, bool neg) = Modifiers(op);
-            int n = comps.Length;
-            string v = $"s{_instructionIndex}_{index}";
-            string Part(int k) => n == 1 ? v : $"{v}.{ComponentNames[k]}";
-            void ReplaceInner(int slot)
+            (bool abs, bool negate) = Modifiers(operand);
+            string variable = $"s{_instructionIndex}_{operandIndex}";
+            WriteLine($"{TypeName(UInt, components.Length)} {variable} = {UnmodifiedText(operand, components, UInt)};");
+            ReplaceRead(operandIndex, components, variable, ReadStep.Loaded);
+            bool absDone = false, negateDone = false;
+            if (abs && (_hooks.EditsOperand(_instructionIndex, operandIndex, ReadStep.AfterAbs) || _hooks.EditsOperand(_instructionIndex, operandIndex, ReadStep.AfterNegation)))
             {
-                for (int k = 0; k < n; k++)
-                {
-                    string fix = _hooks.Read(_instructionIndex, index, comps[k], slot, Cast(Part(k), ScalarType.UInt, ScalarType.Float));
-                    if (fix != null)
-                    {
-                        WriteLine($"{Part(k)} = {Cast(fix, ScalarType.Float, ScalarType.UInt)};");
-                    }
-                }
-            }
-            WriteLine($"{TypeName(ScalarType.UInt, n)} {v} = {UnmodifiedText(op, comps, ScalarType.UInt)};");
-            ReplaceInner(0);
-            bool absDone = false, negDone = false;
-            if (abs && (_hooks.Touches(_instructionIndex, index, 1) || _hooks.Touches(_instructionIndex, index, 2)))
-            {
-                WriteLine($"{v} = asuint(abs(asfloat({v})));");
-                ReplaceInner(1);
+                WriteLine($"{variable} = asuint(abs(asfloat({variable})));");
+                ReplaceRead(operandIndex, components, variable, ReadStep.AfterAbs);
                 absDone = true;
             }
-            if (neg && _hooks.Touches(_instructionIndex, index, 2))
+            if (negate && _hooks.EditsOperand(_instructionIndex, operandIndex, ReadStep.AfterNegation))
             {
-                WriteLine($"{v} = asuint(-asfloat({v}));");
-                ReplaceInner(2);
-                negDone = true;
+                WriteLine($"{variable} = asuint(-asfloat({variable}));");
+                ReplaceRead(operandIndex, components, variable, ReadStep.AfterNegation);
+                negateDone = true;
             }
-            text = Cast(v, ScalarType.UInt, ScalarType.Float);
+            text = Cast(variable, UInt, Float);
             if (abs && !absDone)
             {
                 text = $"abs({text})";
             }
-            if (neg && !negDone)
+            if (negate && !negateDone)
             {
                 text = $"-{Paren(text)}";
             }
             _editedOperandTexts[key] = text;
         }
-        return Cast(text, ScalarType.Float, t);
+        return Cast(text, Float, type);
     }
 
-    internal static (bool Abs, bool Neg) Modifiers(SHDRInstructionOperand op)
+    // Writes the replacements of one step of the read, component by component.
+    private void ReplaceRead(int operandIndex, int[] components, string variable, ReadStep step)
     {
-        int mod = op.extended && (op.extendedData & 0x3f) == 1 ? (op.extendedData >> 6) & 3 : 0;
-        return ((mod & 2) != 0, (mod & 1) != 0);
+        for (int i = 0; i < components.Length; i++)
+        {
+            string part = components.Length == 1 ? variable : $"{variable}.{ComponentNames[i]}";
+            string replacement = _hooks.EditedRead(_instructionIndex, operandIndex, components[i], step, Cast(part, UInt, Float));
+            if (replacement != null)
+            {
+                WriteLine($"{part} = {Cast(replacement, Float, UInt)};");
+            }
+        }
     }
 
-    private static string WithModifiers(SHDRInstructionOperand op, string expr)
+    internal static (bool Abs, bool Negate) Modifiers(SHDRInstructionOperand operand)
     {
-        (bool abs, bool neg) = Modifiers(op);
+        int modifiers = operand.extended && (operand.extendedData & 0x3f) == 1 ? (operand.extendedData >> 6) & 3 : 0;
+        return ((modifiers & 2) != 0, (modifiers & 1) != 0);
+    }
+
+    internal static bool HasModifier(SHDRInstructionOperand operand) => Modifiers(operand) != (false, false);
+
+    private static string WithModifiers(SHDRInstructionOperand operand, string expression)
+    {
+        (bool abs, bool negate) = Modifiers(operand);
         if (abs)
         {
-            expr = $"abs({expr})";
+            expression = $"abs({expression})";
         }
-        if (neg)
+        if (negate)
         {
-            expr = $"-{Paren(expr)}";
+            expression = $"-{Paren(expression)}";
         }
-        return expr;
+        return expression;
     }
 
-    private string UnmodifiedText(SHDRInstructionOperand op, int[] comps, ScalarType t)
+    private string UnmodifiedText(SHDRInstructionOperand operand, int[] components, ScalarType type)
     {
-        int[] sel = SourceComponents(op, comps);
-        return op.operand switch
+        int[] selection = SourceComponents(operand, components);
+        return operand.operand switch
         {
-            Operand.Immediate32 => Immediate(op, comps, t),
-            Operand.ConstantBuffer => CBufferRead(op, sel, t),
-            Operand.ImmediateConstantBuffer => Cast($"icb[{IndexText(op, 0)}].{Swizzle(sel)}", ScalarType.UInt, t),
-            Operand.Temp => Cast($"r{op.arraySizes[0]}.{Swizzle(sel)}", ScalarType.UInt, t),
-            Operand.IndexableTemp => Cast($"x{op.arraySizes[0]}[{IndexText(op, 1)}].{Swizzle(sel)}", ScalarType.UInt, t),
-            Operand.Input => Cast(InputRegister(op) + "." + Swizzle(sel), ScalarType.Float, t),
-            Operand.Output => Cast($"o{op.arraySizes[0]}.{Swizzle(sel)}", ScalarType.UInt, t),
-            Operand.InputPrimitiveID => Cast(Broadcast("in_SV_PrimitiveID", sel.Length), ScalarType.UInt, t),
-            Operand.InputCoverageMask => Cast(Broadcast("in_SV_Coverage", sel.Length), ScalarType.UInt, t),
-            _ => throw new NotSupportedException($"source operand {op.operand}"),
+            Operand.Immediate32 => ImmediateText(operand, components, type),
+            Operand.ConstantBuffer => CBufferRead(operand, selection, type),
+            Operand.ImmediateConstantBuffer => Cast($"icb[{IndexText(operand, 0)}].{Swizzle(selection)}", UInt, type),
+            Operand.Temp => Cast($"r{operand.arraySizes[0]}.{Swizzle(selection)}", UInt, type),
+            Operand.IndexableTemp => Cast($"x{operand.arraySizes[0]}[{IndexText(operand, 1)}].{Swizzle(selection)}", UInt, type),
+            Operand.Input => Cast($"v{InputRegisterOf(operand)}.{Swizzle(selection)}", Float, type),
+            Operand.Output => Cast($"o{operand.arraySizes[0]}.{Swizzle(selection)}", UInt, type),
+            Operand.InputPrimitiveID => Cast(Broadcast("in_SV_PrimitiveID", selection.Length), UInt, type),
+            Operand.InputCoverageMask => Cast(Broadcast("in_SV_Coverage", selection.Length), UInt, type),
+            _ => throw new NotSupportedException($"source operand {operand.operand}"),
         };
     }
 
-    internal static bool HasModifier(SHDRInstructionOperand op) => op.extended && (op.extendedData & 0x3f) == 1 && ((op.extendedData >> 6) & 3) != 0;
-
-    private string InputRegister(SHDRInstructionOperand op)
+    // The index of a dimension: an immediate, or a register plus an immediate.
+    private string IndexText(SHDRInstructionOperand operand, int dimension)
     {
-        if (op.subOperands.Length > 0 && op.subOperands[op.indexDims - 1] != null)
+        SHDRInstructionOperand? relative = dimension < operand.subOperands.Length ? operand.subOperands[dimension] : null;
+        if (relative == null)
         {
-            throw new NotSupportedException("relative input register");
+            return operand.arraySizes[dimension].ToString(CultureInfo.InvariantCulture);
         }
-        return $"v{op.arraySizes[op.indexDims - 1]}";
+        string register = OperandText(relative, Int);
+        return operand.registerNumber == 0 ? register : $"{register} + {operand.registerNumber}";
     }
 
-    // The index of dimension dim: an immediate, or a register plus an immediate.
-    private string IndexText(SHDRInstructionOperand op, int dim)
-    {
-        SHDRInstructionOperand? rel = dim < op.subOperands.Length ? op.subOperands[dim] : null;
-        if (rel == null)
-        {
-            return op.arraySizes[dim].ToString(CultureInfo.InvariantCulture);
-        }
-        string r = OperandText(rel, new[] { 0 }, ScalarType.Int);
-        return op.registerNumber == 0 ? r : $"{r} + {op.registerNumber}";
-    }
-
-    private static string Immediate(SHDRInstructionOperand op, int[] comps, ScalarType t)
+    private static string ImmediateText(SHDRInstructionOperand operand, int[] components, ScalarType type)
     {
         var parts = new List<string>();
-        foreach (int c in comps)
+        foreach (int component in components)
         {
-            uint bits = op.immBits.Length == 1 ? op.immBits[0] : op.immBits[c];
-            parts.Add(Literal(bits, t));
+            uint bits = operand.immBits.Length == 1 ? operand.immBits[0] : operand.immBits[component];
+            parts.Add(Literal(bits, type));
         }
-        return Vector(t, parts);
-    }
-
-    private CBufferComponent LocateComponent(CBuffer cb, int row, string relExpr, int c)
-    {
-        int addr = row * 16 + c * 4;
-        CBufferMember m = cb.Members.FirstOrDefault(x => addr >= x.Start && addr < x.End);
-        var slot = new CBufferComponent { Member = m, Type = m?.Type ?? ScalarType.Float, MemberComponent = relExpr == null && m != null ? (addr - m.Start) / 4 : -1 };
-        if (m == null)
-        {
-            slot.Base = "0";
-            slot.Swizzle = "";
-        }
-        else if (m.RawRows)
-        {
-            int r = (addr - m.Start) / 16;
-            string idx = relExpr == null ? $"{r}" : (r == 0 ? relExpr : $"{relExpr} + {r}");
-            slot.Base = $"{MemberText(m)}[{idx}]";
-            slot.Swizzle = ComponentNames[c];
-            slot.Type = ScalarType.Float;
-        }
-        else if (m.Matrix)
-        {
-            int perElement = 16 * m.Columns;
-            int e = (addr - m.Start) / perElement;
-            int within = (addr - m.Start) % perElement;
-            int column = within / 16, rowIndex = within % 16 / 4;
-            slot.Base = m.ArraySize > 0 ? $"{MemberText(m)}[{e}]" : MemberText(m);
-            slot.Swizzle = $"_m{rowIndex}{column}";
-        }
-        else if (m.ArraySize > 0)
-        {
-            int e = (addr - m.Start) / 16;
-            int k = (addr - m.Start) % 16 / 4;
-            slot.Base = $"{MemberText(m)}[{e}]";
-            slot.Swizzle = m.ComponentCount == 1 ? "x" : ComponentNames[k];
-        }
-        else
-        {
-            slot.Base = MemberText(m);
-            slot.Swizzle = ComponentNames[(addr - m.Start) / 4];
-        }
-        if (m != null && _hooks != null && _hooks.ZeroMember(m.Name))
-        {
-            slot.Base = "0";
-            slot.Swizzle = "";
-            slot.Member = null;
-        }
-        return slot;
-    }
-
-    // An edit's text is cast to the member's type: asuint of an integer literal is not the float's bits.
-    private string MemberText(CBufferMember m)
-    {
-        if (!(_hooks?.ReadMember(m.Name) is string text))
-        {
-            return m.Name;
-        }
-        return m.Matrix || m.RawRows || m.ArraySize > 0 ? $"({text})" : $"(({TypeName(m.Type, m.ComponentCount)})({text}))";
-    }
-
-    // The row of a constant buffer operand and whether it is relative (a register plus the row).
-    internal static int CBufferRow(SHDRInstructionOperand op, out bool relative)
-    {
-        relative = op.subOperands.Length > 1 && op.subOperands[1] != null;
-        return relative ? op.registerNumber : op.arraySizes[1];
-    }
-
-    // The slot of source component c of a constant buffer operand; the buffer must have named members.
-    internal CBufferComponent CBufferComponentOf(SHDRInstructionOperand op, int c)
-    {
-        CBuffer cb = _cbuffers[op.arraySizes[0]];
-        int row = CBufferRow(op, out bool relative);
-        return LocateComponent(cb, row, relative ? "" : null, c);
-    }
-
-    internal bool IsRawCBuffer(SHDRInstructionOperand op) => _cbuffers[op.arraySizes[0]].Raw;
-
-    // A constant buffer read: each component from the member that holds it, as the member's type.
-    private string CBufferRead(SHDRInstructionOperand op, int[] sel, ScalarType t)
-    {
-        int slot = op.arraySizes[0];
-        CBuffer cb = _cbuffers[slot];
-        int row = CBufferRow(op, out bool relative);
-        string relExpr = relative ? OperandText(op.subOperands[1], new[] { 0 }, ScalarType.Int) : null;
-        if (cb.Raw)
-        {
-            string idx = relExpr == null ? $"{row}" : (row == 0 ? relExpr : $"{relExpr} + {row}");
-            return Cast($"cb{slot}[{idx}].{Swizzle(sel)}", ScalarType.Float, t);
-        }
-
-        // Runs of components from the same base (member, element) merge into one swizzle.
-        var groups = new List<(string Base, ScalarType Type, StringBuilder Swizzle)>();
-        foreach (int c in sel)
-        {
-            CBufferComponent at = LocateComponent(cb, row, relExpr, c);
-            ScalarType type = at.Member == null ? t : at.Type;
-            var last = groups.Count > 0 ? groups[groups.Count - 1] : default;
-            if (groups.Count > 0 && last.Base == at.Base && at.Base != "0")
-            {
-                last.Swizzle.Append(at.Swizzle);
-            }
-            else
-            {
-                groups.Add((at.Base, type, new StringBuilder(at.Swizzle)));
-            }
-        }
-        var parts = new List<string>();
-        foreach (var g in groups)
-        {
-            string text = g.Base == "0" ? Literal(0, t) : $"{g.Base}.{g.Swizzle}";
-            parts.Add(g.Base == "0" ? text : Cast(text, g.Type, t));
-        }
-        if (parts.Count == 1)
-        {
-            return parts[0];
-        }
-        // Mixed groups: each part's width is its swizzle's.
-        return $"{(t == ScalarType.Int ? "int" : t == ScalarType.UInt ? "uint" : "float")}{sel.Length}({string.Join(", ", parts)})";
+        return Vector(type, parts);
     }
 
     // Temps and outputs hold bits (uint4), so fxc can't fold integer bit patterns as float denormals to 0; oDepth is float.
-    private (string Lhs, int[] Comps, ScalarType Storage)? TargetOf(SHDRInstructionOperand op)
+    private (string Text, int[] Components, ScalarType Storage)? TargetOf(SHDRInstructionOperand operand)
     {
-        switch (op.operand)
+        if (operand.operand == Operand.Null)
         {
-            case Operand.Null:
-                return null;
-            case Operand.OutputDepth:
-            case Operand.OutputDepthGreaterEqual:
-            case Operand.OutputDepthLessEqual:
-                return ("oDepth", new[] { 0 }, ScalarType.Float);
+            return null;
         }
-        int[] comps = op.components == 4 && op.componentMode == 0 ? op.swizzle : new[] { 0 };
-        string mask = "." + Swizzle(comps);
-        string reg = op.operand switch
+        if (IsDepth(operand))
         {
-            Operand.Temp => $"r{op.arraySizes[0]}",
-            Operand.Output => $"o{op.arraySizes[0]}",
-            Operand.IndexableTemp => $"x{op.arraySizes[0]}[{IndexText(op, 1)}]",
-            _ => throw new NotSupportedException($"destination operand {op.operand}"),
+            return ("oDepth", new[] { 0 }, Float);
+        }
+        int[] components = DestinationComponents(operand);
+        string register = operand.operand switch
+        {
+            Operand.Temp => $"r{operand.arraySizes[0]}",
+            Operand.Output => $"o{operand.arraySizes[0]}",
+            Operand.IndexableTemp => $"x{operand.arraySizes[0]}[{IndexText(operand, 1)}]",
+            _ => throw new NotSupportedException($"destination operand {operand.operand}"),
         };
-        return (reg + mask, comps, ScalarType.UInt);
+        return ($"{register}.{Swizzle(components)}", components, UInt);
     }
 }

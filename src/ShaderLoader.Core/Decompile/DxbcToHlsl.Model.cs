@@ -1,9 +1,8 @@
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
-using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
-// What the graph reads of the decompiler: the instructions and the names the printer gives their operands.
+// What the graph and the edits read of the decompiler: the instructions and the names the printer gives their operands.
 public partial class DxbcToHlsl
 {
     internal IReadOnlyList<SHDRInstruction> Instructions => _code.shaderInstructions;
@@ -14,23 +13,23 @@ public partial class DxbcToHlsl
 
     internal uint[] ImmediateConstants => _immediateConstants;
 
-    // The stage input element that holds component comp of input register reg; null when none does.
-    internal SignatureElement InputAt(int reg, int comp) => _inputs.FirstOrDefault(e => e.Register == reg && e.HasComponent(comp));
+    // The stage input element that holds a component of an input register; null when none does.
+    internal SignatureElement InputAt(int register, int component) => _inputs.FirstOrDefault(e => e.Register == register && e.HasComponent(component));
 
     // The stage input element of this semantic (case ignored); null when the program has none.
     internal SignatureElement InputOf(string semantic) => _inputs.FirstOrDefault(e => e.Register >= 0 && string.Equals(e.Semantic, semantic, StringComparison.OrdinalIgnoreCase));
 
     // The register of an input operand.
-    internal int InputRegisterOf(SHDRInstructionOperand op)
+    internal static int InputRegisterOf(SHDRInstructionOperand operand)
     {
-        if (op.subOperands.Length > 0 && op.subOperands[op.indexDims - 1] != null)
+        if (operand.subOperands.Length > 0 && operand.subOperands[operand.indexDims - 1] != null)
         {
             throw new NotSupportedException("relative input register");
         }
-        return op.arraySizes[op.indexDims - 1];
+        return operand.arraySizes[operand.indexDims - 1];
     }
 
-    internal BoundResource ResourceAt(SHDRInstructionOperand op) => _resources[op.arraySizes[0]];
+    internal BoundResource ResourceAt(SHDRInstructionOperand operand) => _resources[operand.arraySizes[0]];
 
     // The first free slot for a constant buffer (b) or a texture (t), counting those the program has and those taken
     // already.
@@ -55,6 +54,5 @@ public partial class DxbcToHlsl
     internal bool HasResource(string name) => _resources.Values.Any(r => r.Name == name);
 
     // A leaf operand's float read at a position, as the printer writes it (with the active hooks).
-    internal string ReadText(SHDRInstructionOperand op, int position) => UnmodifiedText(op, new[] { position }, ScalarType.Float);
-
+    internal string ReadText(SHDRInstructionOperand operand, int position) => UnmodifiedText(operand, new[] { position }, ScalarType.Float);
 }

@@ -18,12 +18,12 @@ internal struct Site
 {
     public SiteKind Kind;
     public int Inst, Op, Comp, Slot;
-    public StageRole Role;
+    public InnerRole Role;
     public bool Shared;
 
     public static Site Read(int inst, int op, int comp, int slot) => new Site { Kind = SiteKind.Read, Inst = inst, Op = op, Comp = comp, Slot = slot };
 
-    public static Site Stage(int inst, int comp, StageRole role) => new Site { Kind = SiteKind.Stage, Inst = inst, Comp = comp, Role = role };
+    public static Site Stage(int inst, int comp, InnerRole role) => new Site { Kind = SiteKind.Stage, Inst = inst, Comp = comp, Role = role };
 }
 
 // A register component that holds a value after instruction Inst (-1: the program's entry).
@@ -90,7 +90,7 @@ internal sealed class Node
     public List<Home> Homes = new List<Home>();
     public bool Staged;           // computed inside instruction Inst, as role Role of component StageComp
     public int StageComp;
-    public StageRole Role;
+    public InnerRole Role;
     public bool HasRead;          // read at ReadSite (a leaf or modifier of an operand)
     public Site ReadSite;
     public LeafSource Source;

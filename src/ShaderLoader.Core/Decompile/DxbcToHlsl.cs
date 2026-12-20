@@ -3,7 +3,6 @@ using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassemble
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
 using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
-using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
@@ -12,6 +11,10 @@ namespace ShaderLoader.Decompile;
 // bytecode: each instruction reads its operands as its own type (asfloat, asint, asuint) and stores bits.
 public partial class DxbcToHlsl
 {
+    // Bits of the global flags.
+    private const int RefactoringAllowed = 1;
+    private const int EarlyDepthStencil = 4;
+
     private readonly DirectXCompiledShader _shader;
     private readonly ShaderParams _parameters;
     private readonly SHDR _code;
@@ -37,13 +40,13 @@ public partial class DxbcToHlsl
     public string Target { get; }
 
     // The bytecode was built without refactoringAllowed: compile with IEEE strictness.
-    public bool Strict => (_globalFlags & 1) == 0;
+    public bool Strict => (_globalFlags & RefactoringAllowed) == 0;
 
-    public DxbcToHlsl(DirectXCompiledShader dx, ShaderParams param)
+    public DxbcToHlsl(DirectXCompiledShader shader, ShaderParams parameters)
     {
-        _shader = dx;
-        _parameters = param;
-        _code = dx.Shdr;
+        _shader = shader;
+        _parameters = parameters;
+        _code = shader.Shdr;
         string stage = _code.shaderType switch
         {
             DxType.Vertex => "vs",
@@ -72,72 +75,94 @@ public partial class DxbcToHlsl
     public string Write() => Write(null);
 
     // The HLSL; hooks (the edits of one program) change what is printed, null prints the game's code.
-    public string Write(IWriteHooks hooks)
+    internal string Write(IWriteHooks hooks)
     {
         Prepare();
         _hooks = hooks;
+        try
+        {
+            WriteBody();
+            var text = new StringBuilder();
+            WriteStatics(text);
+            WriteRun(text);
+            WriteMain(text);
+            return text.ToString();
+        }
+        finally
+        {
+            _hooks = null;
+        }
+    }
+
+    // The statements of run(), with the edits' lines after each instruction.
+    private void WriteBody()
+    {
         _body.Clear();
         _indent = 1;
-        var shdr = _code.shaderInstructions;
-        for (int i = 0; i < shdr.Count; i++)
+        var instructions = _code.shaderInstructions;
+        for (int i = 0; i < instructions.Count; i++)
         {
-            if (!SHDRInstruction.IsDeclaration(shdr[i].opcode))
+            if (!SHDRInstruction.IsDeclaration(instructions[i].opcode))
             {
                 _instructionIndex = i;
-                _instruction = shdr[i];
+                _instruction = instructions[i];
                 _editedOperandTexts.Clear();
-                WriteInstruction(shdr[i]);
-                WriteLines(hooks?.After(i));
+                WriteInstruction(instructions[i]);
+                WriteLines(_hooks?.StatementsAfter(i));
             }
         }
+    }
 
-        var sb = new StringBuilder();
-        sb.AppendLine("uint msk(bool b) { return b ? 0xffffffffu : 0u; }");
-        sb.AppendLine("uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }");
-        sb.AppendLine("uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }");
-        sb.AppendLine("uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }");
-        sb.AppendLine();
-        WriteResources(sb);
-        string header = hooks?.Header(this);
+    // Everything before run(): helpers, resources, the edits' declarations and the register variables.
+    private void WriteStatics(StringBuilder text)
+    {
+        text.AppendLine("uint msk(bool b) { return b ? 0xffffffffu : 0u; }");
+        text.AppendLine("uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }");
+        text.AppendLine("uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }");
+        text.AppendLine("uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }");
+        text.AppendLine();
+        WriteResources(text);
+        string header = _hooks?.Header(this);
         if (!string.IsNullOrEmpty(header))
         {
-            sb.AppendLine();
-            sb.AppendLine("void run();");
-            sb.AppendLine(header);
+            text.AppendLine();
+            text.AppendLine("void run();");
+            text.AppendLine(header);
         }
-        sb.AppendLine();
-        foreach (int reg in InputRegisters())
+        text.AppendLine();
+        foreach (int register in InputRegisters())
         {
-            sb.AppendLine($"static float4 v{reg};");
+            text.AppendLine($"static float4 v{register};");
         }
-        foreach (int reg in OutputRegisters())
+        foreach (int register in OutputRegisters())
         {
-            sb.AppendLine($"static uint4 o{reg};");
+            text.AppendLine($"static uint4 o{register};");
         }
-        if (_outputs.Any(o => o.Register < 0))
+        if (_outputs.Any(output => output.Register < 0))
         {
-            sb.AppendLine("static float oDepth;");
+            text.AppendLine("static float oDepth;");
         }
-        sb.AppendLine();
-        sb.AppendLine("void run()");
-        sb.AppendLine("{");
+        text.AppendLine();
+    }
+
+    private void WriteRun(StringBuilder text)
+    {
+        text.AppendLine("void run()");
+        text.AppendLine("{");
         for (int i = 0; i < _tempCount; i++)
         {
-            sb.AppendLine($"    uint4 r{i} = 0;");
+            text.AppendLine($"    uint4 r{i} = 0;");
         }
-        foreach (var x in _indexableTemps.OrderBy(k => k.Key))
+        foreach (var temp in _indexableTemps.OrderBy(pair => pair.Key))
         {
-            sb.AppendLine($"    uint4 x{x.Key}[{x.Value.Count}];");
+            text.AppendLine($"    uint4 x{temp.Key}[{temp.Value.Count}];");
         }
-        foreach (string local in hooks?.Locals(this) ?? Enumerable.Empty<string>())
+        foreach (string local in _hooks?.Locals(this) ?? Enumerable.Empty<string>())
         {
-            sb.AppendLine("    " + local);
+            text.AppendLine("    " + local);
         }
-        sb.Append(_body);
-        sb.AppendLine("}");
-        sb.AppendLine();
-        WriteMain(sb);
-        _hooks = null;
-        return sb.ToString();
+        text.Append(_body);
+        text.AppendLine("}");
+        text.AppendLine();
     }
 }
