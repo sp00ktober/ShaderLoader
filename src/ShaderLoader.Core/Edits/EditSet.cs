@@ -71,55 +71,49 @@ public sealed class EditSet : IShaderEdits
 
     // What the result of this set depends on, as bytes for a cache key: its data, and for every filter and edit the module
     // it comes from (its version id changes with every build of the mod) and the values its closure holds, see CacheKey.
-    public byte[] Fingerprint() => BuildKey().Bytes;
+    public byte[] Fingerprint() => Key().Bytes;
 
-    // Why the key cannot tell two builds of this set apart (a captured value of a type it does not cover, named by its
-    // field), or null. The cache is neither read nor written for such a set.
-    internal string UncacheableBecause => BuildKey().UncacheableBecause;
-
-    private CacheKey BuildKey()
+    // The key and why it cannot tell two builds of this set apart (a captured value of a type it does not cover, named
+    // by its field), if so. The cache is neither read nor written for such a set.
+    internal CacheKey Key()
     {
-        using (var stream = new MemoryStream())
-        using (var writer = new BinaryWriter(stream))
+        using var key = new CacheKey();
+        var writer = key.Writer;
+        writer.Write(Id);
+        writer.Write(Shaders.Count);
+        foreach (string shader in Shaders)
+            writer.Write(shader);
+        writer.Write(_additions.Prelude.Count);
+        foreach (string prelude in _additions.Prelude)
+            writer.Write(prelude);
+        writer.Write(_additions.Inputs.Count);
+        foreach (var (type, name, count) in _additions.Inputs)
         {
-            writer.Write(Id);
-            writer.Write(Shaders.Count);
-            foreach (string shader in Shaders)
-                writer.Write(shader);
-            writer.Write(_additions.Prelude.Count);
-            foreach (string prelude in _additions.Prelude)
-                writer.Write(prelude);
-            writer.Write(_additions.Inputs.Count);
-            foreach (var (type, name, count) in _additions.Inputs)
-            {
-                writer.Write(type);
-                writer.Write(name);
-                writer.Write(count);
-            }
-            writer.Write(_additions.Textures.Count);
-            foreach (var (type, name) in _additions.Textures)
-            {
-                writer.Write(type);
-                writer.Write(name);
-            }
-            writer.Write(_tags.Count);
-            foreach (var (name, value) in _tags)
-            {
-                writer.Write(name);
-                writer.Write(value);
-            }
-            var key = new CacheKey(writer);
-            writer.Write(_steps.Count);
-            foreach (Step step in _steps)
-            {
-                writer.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
-                key.WriteDelegate("filter", step.Filter);
-                key.WriteDelegate("edit", step.Edit);
-            }
-            writer.Flush();
-            key.Bytes = stream.ToArray();
-            return key;
+            writer.Write(type);
+            writer.Write(name);
+            writer.Write(count);
         }
+        writer.Write(_additions.Textures.Count);
+        foreach (var (type, name) in _additions.Textures)
+        {
+            writer.Write(type);
+            writer.Write(name);
+        }
+        writer.Write(_tags.Count);
+        foreach (var (name, value) in _tags)
+        {
+            writer.Write(name);
+            writer.Write(value);
+        }
+        writer.Write(_steps.Count);
+        foreach (Step step in _steps)
+        {
+            writer.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
+            key.WriteDelegate("filter", step.Filter);
+            key.WriteDelegate("edit", step.Edit);
+        }
+        key.Finish();
+        return key;
     }
 
     // Whatever an edit throws, the caller gets an EditException that names the program (as the dump and the log need).

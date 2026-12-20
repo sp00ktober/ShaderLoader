@@ -57,12 +57,20 @@ public sealed class ShaderRun : IDisposable
         var common = Hashing.Sha256(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", "slc1", typeof(ShaderRun).Module.ModuleVersionId, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
         foreach (EditSet set in sets)
         {
-            var fingerprint = set.Fingerprint();
-            string uncacheable = set.UncacheableBecause;
+            CacheKey setKey = set.Key();
+            string uncacheable = setKey.UncacheableBecause;
             foreach (string shader in set.Shaders)
             {
-                var key = Hashing.Hex(Hashing.Sha256(common.Concat(fingerprint).Concat(System.Text.Encoding.UTF8.GetBytes(shader)).ToArray()));
-                _items.Add(new Item { Shader = shader, Set = set, Key = key, File = BuildCache.FileName(shader, key), Cacheable = uncacheable == null, NoCacheNote = shader == set.Shaders[0] && uncacheable != null ? $"set '{set.Id}' is not cached: {uncacheable}" : null });
+                var key = Hashing.Hex(Hashing.Sha256(common.Concat(setKey.Bytes).Concat(System.Text.Encoding.UTF8.GetBytes(shader)).ToArray()));
+                _items.Add(new Item
+                {
+                    Shader = shader,
+                    Set = set,
+                    Key = key,
+                    File = BuildCache.FileName(shader, key),
+                    Cacheable = uncacheable == null,
+                    NoCacheNote = shader == set.Shaders[0] && uncacheable != null ? $"set '{set.Id}' is not cached: {uncacheable}" : null,
+                });
             }
         }
         _threads = Math.Max(1, Math.Min(threads, Math.Max(1, _items.Count)));

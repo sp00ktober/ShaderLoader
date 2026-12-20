@@ -29,6 +29,8 @@ public class CacheKeyTests
         later();
     });
 
+    private static byte[] OfNumbers(float f, double d) => Key(p => p.Zero((f + d).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
     private static void AssertDiffers(byte[] a, byte[] b) => CollectionAssert.AreNotEqual(a, b);
 
     [TestMethod]
@@ -37,6 +39,16 @@ public class CacheKeyTests
         CollectionAssert.AreEqual(OfArray(new[] { "a", "b" }), OfArray(new[] { "a", "b" }));
         AssertDiffers(OfArray(new[] { "a", "b" }), OfArray(new[] { "a", "c" }));
         AssertDiffers(OfArray(new[] { "a" }), OfArray(new[] { "a", "b" }));
+    }
+
+    [TestMethod]
+    public void NeighbouringNumbersAreTold()
+    {
+        float next = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(1f) + 1);
+        double nextDouble = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(1.0) + 1);
+        AssertDiffers(OfNumbers(1f, 1.0), OfNumbers(next, 1.0));
+        AssertDiffers(OfNumbers(1f, 1.0), OfNumbers(1f, nextDouble));
+        CollectionAssert.AreEqual(OfNumbers(1f, 1.0), OfNumbers(1f, 1.0));
     }
 
     [TestMethod]
