@@ -32,10 +32,8 @@ internal static class Corpus
         {
             case "graph":
                 return Graph(builder, Programs(builder, File.ReadAllLines(args[2])), args[3]);
-            case "identity":
-                return Identity(Programs(builder, File.ReadAllLines(args[2])), args[3], int.Parse(args[4], CultureInfo.InvariantCulture));
             default:
-                return Queries(builder, args[2]);
+                return Identity(Programs(builder, File.ReadAllLines(args[2])), args[3], int.Parse(args[4], CultureInfo.InvariantCulture));
         }
     }
 
@@ -308,83 +306,5 @@ internal static class Corpus
             }
         }
         return new byte[0];
-    }
-
-    // The three uses the first mod makes, as queries only: what they find in the game's programs.
-    private static int Queries(ShaderBuilder builder, string outFile)
-    {
-        var sb = new StringBuilder();
-        var cases = new[]
-        {
-            ("VF Shaders/Forward/PBR Standard", "_WorldSpaceLightPos0", "_LightColor0", new[] { "FORWARDBASE", "FORWARDADD" }),
-            ("VF Shaders/Forward/Planet Surface", "_SunDir", "_LightColor0", new[] { "FORWARDBASE", "FORWARDADD" }),
-            ("VF Shaders/Forward/Planet Atmosphere Effect", "_SunDir", "_LightColor0", new string[0]),
-        };
-        foreach (var (name, input, color, passes) in cases)
-        {
-            sb.AppendLine($"== {name}: dots of {input}, uses scaling {color}");
-            var shapes = new SortedDictionary<string, List<string>>();
-            foreach (Entry e in Programs(builder, new[] { name }).Where(p => p.Program.Stage == "ps" && (passes.Length == 0 || passes.Contains(p.Program.LightMode.ToUpperInvariant()))))
-            {
-                var dotLines = new List<string>();
-                string coverage = "";
-                Set(e, p =>
-                {
-                    foreach (DotMatch d in p.Dots(input))
-                    {
-                        int scaling = 0, plain = 0, mixed = 0;
-                        foreach (Use u in d.Result.Uses)
-                        {
-                            try
-                            {
-                                if (u.Scales(color))
-                                {
-                                    scaling++;
-                                }
-                                else
-                                {
-                                    plain++;
-                                }
-                            }
-                            catch (EditException)
-                            {
-                                mixed++;
-                            }
-                        }
-                        dotLines.Add($"dot sign {d.Sign:+0;-0} other {(d.Other.IsInterpolant ? "stage input " : "")}{string.Join("+", d.Other.Leaves)}: {scaling} scale {color}, {plain} do not, {mixed} mixed");
-                    }
-                    if (name.Contains("Atmosphere"))
-                    {
-                        foreach (DotMatch d in p.Dots(input))
-                        {
-                            d.Replace("{0}");
-                        }
-                        try
-                        {
-                            p.Covers(input);
-                            coverage = $"Covers(\"{input}\") holds after replacing the dots";
-                        }
-                        catch (EditException ex)
-                        {
-                            coverage = "Covers fails: " + ex.Message.Substring(ex.Message.IndexOf("]: ", StringComparison.Ordinal) + 3);
-                        }
-                    }
-                }).Apply(new[] { e.Source });
-                string shape = $"{e.Program.LightMode}:\n      " + string.Join("\n      ", dotLines.Count == 0 ? new[] { "no dots" } : dotLines) + (coverage.Length > 0 ? "\n      " + coverage : "");
-                if (!shapes.TryGetValue(shape, out var list))
-                {
-                    shapes[shape] = list = new List<string>();
-                }
-                list.Add(string.Join(" ", e.Program.Keywords.OrderBy(k => k, StringComparer.Ordinal)));
-            }
-            foreach (var kv in shapes)
-            {
-                sb.AppendLine($"  {kv.Value.Count} programs, {kv.Key}");
-                sb.AppendLine($"      e.g. keywords: {kv.Value[0]}");
-            }
-        }
-        File.WriteAllText(outFile, sb.ToString());
-        Console.Write(sb);
-        return 0;
     }
 }

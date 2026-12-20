@@ -4,13 +4,12 @@ const string Usage = "usage: ShaderLoader.Cli dump <game data dir> <out dir> <sh
     + "       ShaderLoader.Cli graph <game data dir> <names file> <out tsv>\n"
     + "       ShaderLoader.Cli identity <game data dir> <names file> <out dir> <sample size>\n"
     + "       ShaderLoader.Cli canon <base dir> <dir>...\n"
-    + "       ShaderLoader.Cli queries <game data dir> <out file>\n"
     + "       ShaderLoader.Cli edit <game data dir> <assembly> <out dir> [--set <id>] [shader...]";
 if (args.Length > 0 && args[0] == "edit")
 {
     return EditCommand.Run(args);
 }
-if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "queries" || args[0] == "canon"))
+if (args.Length > 0 && (args[0] == "graph" || args[0] == "identity" || args[0] == "canon"))
 {
     return Corpus.Run(args);
 }
