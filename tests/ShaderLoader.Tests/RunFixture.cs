@@ -7,7 +7,6 @@ internal sealed class FakeCompiler : IHlslCompiler
 {
     private int _calls;
 
-    public string Dll => "fake";
 
     public string Identity { get; set; } = "fake-1";
 

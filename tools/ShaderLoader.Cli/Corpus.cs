@@ -44,10 +44,10 @@ internal static class Corpus
         {
             var (file, shader) = builder.Read(name);
             var blob = new ShaderBlob(shader);
-            var version = UnityVersion.Parse(ShaderBuilder.UnityVersion(file));
+            var version = ShaderBuilder.VersionOf(file);
             foreach (ShaderProgram p in blob.Programs())
             {
-                list.Add(new Entry { Shader = name, Source = new SourceProgram(p, VariantWriter.Open(p, blob.Entry, version), name) });
+                list.Add(new Entry { Shader = name, Source = new SourceProgram(p, VariantWriter.OpenProgram(p, blob.ReadEntry, version), name) });
             }
         }
         return list;
@@ -173,7 +173,7 @@ internal static class Corpus
         List<Entry> sample = Sample(programs, size);
         Console.WriteLine($"{sample.Count} programs of {programs.Count}, {sample.Select(e => e.Shader).Distinct().Count()} shaders");
         var dirs = new[] { "base" }.Concat(Batches.Select(b => b.Name)).ToList();
-        var rows = dirs.ToDictionary(d => d, d => new List<string> { VariantFiles.Header });
+        var rows = dirs.ToDictionary(d => d, d => new List<string> { VariantRow.Header });
         var tallies = Batches.ToDictionary(b => b.Name, b => new Dictionary<string, int>());
         var failed = new List<string>();
         for (int i = 0; i < sample.Count; i++)
@@ -185,8 +185,9 @@ internal static class Corpus
             {
                 Directory.CreateDirectory(Path.Combine(outDir, dir));
                 File.WriteAllText(Path.Combine(outDir, dir, id + ".hlsl"), hlsl);
-                rows[dir].Add(string.Join("\t", id, p.SubShader, p.Pass, p.PassName, p.LightMode, p.Stage, p.Target, p.Strict ? "1" : "0",
-                    string.Join(" ", p.Keywords), "", p.Hash, "ok"));
+                var row = VariantRow.Of(id, p);
+                row.Tiers = "";
+                rows[dir].Add(row.ToString());
             }
             Row("base", e.Source.Code.Write());
             // The game's own code, to compare the rebuilt with.
@@ -215,7 +216,7 @@ internal static class Corpus
         {
             File.WriteAllLines(Path.Combine(outDir, d, "variants.tsv"), rows[d]);
         }
-        File.WriteAllLines(Path.Combine(outDir, "game", "variants.tsv"), new[] { VariantFiles.Header });
+        File.WriteAllLines(Path.Combine(outDir, "game", "variants.tsv"), new[] { VariantRow.Header });
         File.WriteAllLines(Path.Combine(outDir, "failed.tsv"), failed);
         var sb = new StringBuilder();
         foreach (var (name, tally) in tallies)

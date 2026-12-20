@@ -153,8 +153,8 @@ internal static class Loader
         Plugin.Log.LogInfo($"ShaderLoader: {run.Total} shaders of {sets} sets in {seconds:F1} s: {run.Cached} cached, {run.Built} built, {run.Failed} stay the game's own{pruned}; {how}; {threads} threads; {loading:F1} s of it in AssetBundle loading on the main thread, {frames} frames; setup {setup:F1} s, first result at {first:F1} s");
         if (run.Built > 0)
         {
-            double Sum(string step) { lock (builder.Timings) return builder.Timings.Where(t => t.Compiler == step || (step == "compile" && t.Index >= 0)).Sum(t => t.Ms) / 1000; }
-            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {Sum("read"):F1}, decompile {Sum("decompile"):F1}, edit {Sum("edit"):F1}, compile {Sum("compile"):F1}, bundle {Sum("bundle"):F1}; working set {before} MB before, peak {WorkingSetMb().Peak} MB");
+            var timings = builder.Timings;
+            Plugin.Log.LogInfo($"ShaderLoader: seconds summed over threads: read {timings.Seconds(BuildStep.Read):F1}, decompile {timings.Seconds(BuildStep.Decompile):F1}, edit {timings.Seconds(BuildStep.Edit):F1}, compile {timings.Seconds(BuildStep.Compile):F1}, bundle {timings.Seconds(BuildStep.Bundle):F1}; working set {before} MB before, peak {WorkingSetMb().Peak} MB");
         }
     }
 

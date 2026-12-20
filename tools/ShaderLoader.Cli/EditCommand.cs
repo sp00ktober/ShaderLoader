@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using ShaderLoader.Decompile;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader;
@@ -77,29 +76,28 @@ internal static class EditCommand
     private static bool Edit(ShaderBuilder builder, EditSet set, string shader, string dir)
     {
         Directory.CreateDirectory(dir);
-        var rows = new List<string>();
-        string status = "ok";
-        double ms = 0;
+        var rows = new List<VariantRow>();
+        double milliseconds = 0;
         try
         {
             var programs = builder.Edit(shader, set);
-            ms = builder.Timings.Last(t => t.Shader == shader && t.Compiler == "edit").Ms;
-            foreach (EditedProgram p in programs)
+            milliseconds = builder.Timings.LastMilliseconds(shader, BuildStep.Edit);
+            foreach (EditedProgram program in programs)
             {
-                var src = p.Source;
-                string name = p.AddedKeywords.Length == 0 ? src.Index.ToString(CultureInfo.InvariantCulture) : $"{src.Index}+{string.Join("+", p.AddedKeywords)}";
-                File.WriteAllText(Path.Combine(dir, name + ".hlsl"), p.Hlsl);
-                rows.Add(string.Join("\t", name, src.SubShader, src.Pass, src.PassName, src.LightMode, src.Stage, src.Target, src.Strict ? "1" : "0",
-                    string.Join(" ", src.Keywords.Concat(p.AddedKeywords)), string.Join(",", src.Tiers), src.Hash, "ok"));
+                string blob = program.Source.Index.ToString(CultureInfo.InvariantCulture) + VariantRow.KeywordSuffix(program.AddedKeywords);
+                File.WriteAllText(Path.Combine(dir, blob + ".hlsl"), program.Hlsl);
+                var row = VariantRow.Of(blob, program.Source);
+                row.Keywords = string.Join(" ", program.Source.Keywords.Concat(program.AddedKeywords));
+                rows.Add(row);
             }
         }
         catch (EditException e)
         {
-            status = "error: " + e.Message.Replace('\t', ' ').Replace('\n', ' ');
-            rows.Add(string.Join("\t", "-", "", "", "", "", "", "", "", "", "", "", status));
+            rows.Add(new VariantRow { Blob = "-", Status = VariantRow.Error(e.Message) });
         }
-        File.WriteAllLines(Path.Combine(dir, "variants.tsv"), new[] { VariantFiles.Header }.Concat(rows));
-        Console.WriteLine($"{shader}\t{set.Id}\t{rows.Count}\t{ms.ToString("F0", CultureInfo.InvariantCulture)} ms\t{status}");
+        File.WriteAllLines(Path.Combine(dir, "variants.tsv"), new[] { VariantRow.Header }.Concat(rows.Select(r => r.ToString())));
+        string status = rows.Count > 0 && !rows[rows.Count - 1].IsOk ? rows[rows.Count - 1].Status : "ok";
+        Console.WriteLine($"{shader}\t{set.Id}\t{rows.Count}\t{milliseconds.ToString("F0", CultureInfo.InvariantCulture)} ms\t{status}");
         return status == "ok";
     }
 }

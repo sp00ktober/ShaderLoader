@@ -33,7 +33,7 @@ foreach (var name in args.Skip(3))
     try
     {
         var rows = builder.Dump(name, Path.Combine(args[2], name.Replace('/', '_')));
-        int bad = rows.Count(r => !r.EndsWith("\tok"));
+        int bad = rows.Count(r => !r.IsOk);
         Console.WriteLine($"{name}: {rows.Count} variants, {bad} not written");
         failed += bad;
     }

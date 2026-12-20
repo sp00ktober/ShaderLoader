@@ -110,17 +110,17 @@ public class InputRuleTests
     [TestMethod]
     public void UnlistedResourcesAreTheGames()
     {
-        var rdef = new Rdef();
-        var raw = new Rdef.ConstantBuffer { Name = "CB3", BindPoint = 3, Size = 64 };
-        raw.Variables.Add(new Rdef.Variable { Name = "cb3", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Elements = 4, Offset = 0 });
+        var rdef = new ResourceDefinitions();
+        var raw = new ResourceDefinitions.ConstantBuffer { Name = "CB3", BindPoint = 3, Size = 64 };
+        raw.Variables.Add(new ResourceDefinitions.Variable { Name = "cb3", Class = VariableClass.Vector, Type = VariableType.Float, Rows = 1, Columns = 4, Elements = 4, Offset = 0 });
         rdef.Buffers.Add(raw);
-        rdef.Resources.Add(new Rdef.Resource { Name = "t5", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 5 });
-        rdef.Resources.Add(new Rdef.Resource { Name = "t6", Type = Rdef.InputStructured, Dimension = Rdef.DimBuffer, BindPoint = 6 });
-        rdef.Resources.Add(new Rdef.Resource { Name = "s2", Type = Rdef.InputSampler, BindPoint = 2 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "t5", Type = InputType.Texture, Dimension = ViewDimension.Texture2D, BindPoint = 5 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "t6", Type = InputType.Structured, Dimension = ViewDimension.Buffer, BindPoint = 6 });
+        rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "s2", Type = InputType.Sampler, BindPoint = 2 });
         var own = new ParamBlob { Version = 0x0C0A75BA };
-        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
+        own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
         var known = new ParamsBlob().Build();
-        Assert.IsFalse(Inputs.Add(own, known, rdef));
+        Assert.IsFalse(InputBinder.AddMissing(own, known, rdef));
         Assert.AreEqual(1, own.Buffers.Count);
         Assert.AreEqual(0, own.Bindings.Count);
     }
@@ -129,15 +129,15 @@ public class InputRuleTests
     public void MemberOfAnotherOffsetOrRegisterThrows()
     {
         var own = new ParamBlob { Version = 0x0C0A75BA };
-        own.Buffers.Add(new ParamBlob.Buf { Name = "" });
+        own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
         var known = new ParamsBlob().Float("_Tint", 32, 1, 4).Texture("_MainTex", 0, 0).Build();
-        var moved = new Rdef();
-        var cb = new Rdef.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
-        cb.Variables.Add(new Rdef.Variable { Name = "_Tint", Class = Rdef.ClassVector, Type = Rdef.TypeFloat, Rows = 1, Columns = 4, Offset = 48 });
+        var moved = new ResourceDefinitions();
+        var cb = new ResourceDefinitions.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
+        cb.Variables.Add(new ResourceDefinitions.Variable { Name = "_Tint", Class = VariableClass.Vector, Type = VariableType.Float, Rows = 1, Columns = 4, Offset = 48 });
         moved.Buffers.Add(cb);
-        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, moved));
-        var texture = new Rdef();
-        texture.Resources.Add(new Rdef.Resource { Name = "_MainTex", Type = Rdef.InputTexture, Dimension = Rdef.Dim2D, BindPoint = 3 });
-        Assert.ThrowsExactly<InvalidOperationException>(() => Inputs.Add(own, known, texture));
+        Assert.ThrowsExactly<InvalidOperationException>(() => InputBinder.AddMissing(own, known, moved));
+        var texture = new ResourceDefinitions();
+        texture.Resources.Add(new ResourceDefinitions.Resource { Name = "_MainTex", Type = InputType.Texture, Dimension = ViewDimension.Texture2D, BindPoint = 3 });
+        Assert.ThrowsExactly<InvalidOperationException>(() => InputBinder.AddMissing(own, known, texture));
     }
 }

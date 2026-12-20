@@ -2,7 +2,6 @@ using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 using USCSandbox.Processor;
-using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
 
 namespace ShaderLoader.Decompile;
 
@@ -85,27 +84,11 @@ public partial class DxbcToHlsl
     private SHDRInstruction _curInst;
     private readonly Dictionary<string, string> _operandTemps = new Dictionary<string, string>();
 
-    // The compile target, e.g. ps_5_0.
-    public string Target { get; }
-
-    // The bytecode was built without refactoringAllowed: compile with IEEE strictness.
-    public bool Strict => (_flags & 1) == 0;
-
     public DxbcToHlsl(DirectXCompiledShader dx, ShaderParams param)
     {
         _dx = dx;
         _params = param;
         _shdr = dx.Shdr;
-        string stage = _shdr.shaderType switch
-        {
-            DxType.Vertex => "vs",
-            DxType.Pixel => "ps",
-            DxType.Geometry => "gs",
-            DxType.Hull => "hs",
-            DxType.Domain => "ds",
-            _ => "cs",
-        };
-        Target = $"{stage}_{_shdr.majorVersion}_{_shdr.minorVersion}";
     }
 
     // Reads the declarations and signatures; the graph and Write both need them. Idempotent.

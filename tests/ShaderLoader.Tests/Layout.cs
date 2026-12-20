@@ -12,12 +12,12 @@ internal static class Layout
         var pass = shader["m_ParsedForm"]["m_SubShaders.Array"][u.SubShader]["m_Passes.Array"][u.Pass];
         var names = pass["m_NameIndices.Array"].Children.ToDictionary(c => c["second"].AsInt, c => c["first"].AsString);
         var common = pass[u.Stage == "vs" ? "progVertex" : "progFragment"]["m_CommonParameters"];
-        var own = ParamBlob.Read(new ShaderBlob(shader).Entry(u.ParamBlob));
+        var own = ParamBlob.Read(new ShaderBlob(shader).ReadEntry(u.ParamBlob));
         var lines = new List<string>();
         foreach (var b in own.Buffers.Skip(1))
         {
             lines.Add($"cb {b.Name} size {b.Size}");
-            lines.AddRange(b.Members.Select(m => Member(b.Name, m.Name, m.Type, m.Rows * m.Columns, m.IsMatrix, m.ArraySize, m.Index)));
+            lines.AddRange(b.Members.Select(m => Member(b.Name, m.Name, m.Type, m.Rows * m.Columns, m.IsMatrix, m.ArraySize, m.Offset)));
         }
         foreach (var b in common["m_ConstantBuffers.Array"].Children)
         {
@@ -33,11 +33,11 @@ internal static class Layout
         {
             lines.Add(b.Kind switch
             {
-                ParamBlob.Texture => Texture(b.Name, b.A, b.B, (b.C & 1) != 0, (int)(b.C >> 1)),
-                ParamBlob.ConstantBuffer => $"cbuffer {b.Name} @{b.A}",
-                ParamBlob.Buffer => $"buffer {b.Name} @{b.A}",
-                ParamBlob.Uav => $"uav {b.Name} @{b.A} {b.B}",
-                _ => $"sampler @{b.A} {b.B}",
+                BindingKind.Texture => Texture(b.Name, b.Slot, b.Detail, (b.Dimension & 1) != 0, (int)(b.Dimension >> 1)),
+                BindingKind.ConstantBuffer => $"cbuffer {b.Name} @{b.Slot}",
+                BindingKind.Buffer => $"buffer {b.Name} @{b.Slot}",
+                BindingKind.Uav => $"uav {b.Name} @{b.Slot} {b.Detail}",
+                _ => $"sampler @{b.Slot} {b.Detail}",
             });
         }
         lines.AddRange(common["m_TextureParams.Array"].Children.Select(t => Texture(names[t["m_NameIndex"].AsInt], t["m_Index"].AsInt,

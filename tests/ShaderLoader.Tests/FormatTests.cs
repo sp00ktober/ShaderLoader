@@ -15,7 +15,7 @@ public class FormatTests
             var blob = new ShaderBlob(shader);
             foreach (var index in blob.PassPrograms().SelectMany(p => p.Uses).Select(u => u.ParamBlob).Distinct())
             {
-                CollectionAssert.AreEqual(blob.Entry(index), ParamBlob.Read(blob.Entry(index)).Write(), $"{name} entry {index}");
+                CollectionAssert.AreEqual(blob.ReadEntry(index), ParamBlob.Read(blob.ReadEntry(index)).Write(), $"{name} entry {index}");
                 blobs++;
             }
         }
@@ -29,16 +29,16 @@ public class FormatTests
         {
             if (!File.Exists(Study.File(fixture + ".wine.dxbc")))
                 continue;
-            var ms = Rdef.Read(Study.Dxbc(fixture + ".ms"));
-            var wine = Rdef.Read(Study.Dxbc(fixture + ".wine"));
+            var ms = ResourceDefinitions.Read(Study.Dxbc(fixture + ".ms"));
+            var wine = ResourceDefinitions.Read(Study.Dxbc(fixture + ".wine"));
             CollectionAssert.AreEqual(Describe(ms), Describe(wine), fixture);
         }
     }
 
     // vkd3d lists a ByteAddressBuffer as a typed buffer (input type 2, dimension buffer); Microsoft's as input type 7.
-    private static string[] Describe(Rdef rdef) => rdef.Buffers
+    private static string[] Describe(ResourceDefinitions rdef) => rdef.Buffers
         .Select(b => $"{b.Name} b{b.BindPoint}: " + string.Join(" ", b.Variables.Select(v => $"{v.Name}@{v.Offset} {v.Class}/{v.Type} {v.Rows}x{v.Columns}[{v.Elements}]")))
-        .Concat(rdef.Resources.Select(r => $"{r.Name} {(r.Type == Rdef.InputByteAddress ? Rdef.InputTexture : r.Type)} dim {r.Dimension} @{r.BindPoint}")).OrderBy(s => s, StringComparer.Ordinal).ToArray();
+        .Concat(rdef.Resources.Select(r => $"{r.Name} {(r.Type == InputType.ByteAddress ? InputType.Texture : r.Type)} dim {r.Dimension} @{r.BindPoint}")).OrderBy(s => s, StringComparer.Ordinal).ToArray();
 }
 
 [TestClass]
