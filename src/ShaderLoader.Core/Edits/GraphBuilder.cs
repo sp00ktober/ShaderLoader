@@ -33,30 +33,6 @@ internal sealed class GraphBuilder
         public Region Outer;
     }
 
-    // Instructions with fixed operand types: name, result, the destination operand and the sources after it. Their
-    // printing is in DxbcToHlsl.WriteInstruction.
-    private static readonly Dictionary<Opcode, (string Name, ScalarType Result, int Dst, ScalarType[] Src)> Typed = new Dictionary<Opcode, (string, ScalarType, int, ScalarType[])>
-    {
-        [Opcode.imad] = ("imad", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.Int, ScalarType.Int }),
-        [Opcode.umad] = ("umad", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
-        [Opcode.imul] = ("imul", ScalarType.Int, 1, new[] { ScalarType.Int, ScalarType.Int }),
-        [Opcode.umul] = ("umul", ScalarType.UInt, 1, new[] { ScalarType.UInt, ScalarType.UInt }),
-        [Opcode.ineg] = ("ineg", ScalarType.Int, 0, new[] { ScalarType.Int }),
-        [Opcode.not] = ("not", ScalarType.UInt, 0, new[] { ScalarType.UInt }),
-        [Opcode.ishl] = ("ishl", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.UInt }),
-        [Opcode.ishr] = ("ishr", ScalarType.Int, 0, new[] { ScalarType.Int, ScalarType.UInt }),
-        [Opcode.ushr] = ("ushr", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt }),
-        [Opcode.firstbit_shi] = ("firstbit_shi", ScalarType.UInt, 0, new[] { ScalarType.Int }),
-        [Opcode.ubfe] = ("ubfe", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
-        [Opcode.ibfe] = ("ibfe", ScalarType.Int, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.Int }),
-        [Opcode.bfi] = ("bfi", ScalarType.UInt, 0, new[] { ScalarType.UInt, ScalarType.UInt, ScalarType.UInt, ScalarType.UInt }),
-        [Opcode.itof] = ("itof", ScalarType.Float, 0, new[] { ScalarType.Int }),
-        [Opcode.utof] = ("utof", ScalarType.Float, 0, new[] { ScalarType.UInt }),
-        [Opcode.ftoi] = ("ftoi", ScalarType.Int, 0, new[] { ScalarType.Float }),
-        [Opcode.ftou] = ("ftou", ScalarType.UInt, 0, new[] { ScalarType.Float }),
-        [Opcode.f16tof32] = ("f16tof32", ScalarType.Float, 0, new[] { ScalarType.UInt }),
-    };
-
     private readonly DxbcToHlsl _c;
     private readonly Graph _g = new Graph();
     private Dictionary<(char, int, int, int), Node> _state = new Dictionary<(char, int, int, int), Node>();
@@ -408,15 +384,9 @@ internal sealed class GraphBuilder
         SHDRInstruction inst = _inst;
         var ops = inst.operands;
         bool sat = inst.saturated;
-        if (DxbcToHlsl.Simples.TryGetValue(inst.opcode, out DxbcToHlsl.Simple simple))
+        if (ComponentOperation.All.TryGetValue(inst.opcode, out ComponentOperation operation))
         {
-            Simple(simple);
-            return;
-        }
-        if (Typed.TryGetValue(inst.opcode, out var typed))
-        {
-            bool saturates = inst.opcode == Opcode.itof || inst.opcode == Opcode.utof || inst.opcode == Opcode.f16tof32;
-            TypedOp(typed.Name, typed.Result, typed.Dst, typed.Src, saturates && sat);
+            AddComponentOperation(operation);
             return;
         }
         switch (inst.opcode)
@@ -533,47 +503,31 @@ internal sealed class GraphBuilder
         }
     }
 
-    private void Simple(DxbcToHlsl.Simple s)
+    private void AddComponentOperation(ComponentOperation operation)
     {
-        var ops = _inst.operands;
-        Dest d = Dst(ops[0]);
-        if (d == null)
+        var operands = _inst.operands;
+        int destinationOperand = operation.DestinationOperand;
+        Dest destination = Dst(operands[destinationOperand]);
+        if (destination == null)
         {
             return;
         }
-        ScalarType stored = s.Stored;
-        bool sat = _inst.saturated && stored == ScalarType.Float && s.Shape != DxbcToHlsl.Shape.Cmp;
-        ValueKind kind = ValueKind.Op;
-        if (s.Shape == DxbcToHlsl.Shape.Bin && s.Type == ScalarType.Float)
+        ValueKind kind = _inst.opcode switch
         {
-            kind = s.Hlsl == "+" ? ValueKind.Add : s.Hlsl == "*" ? ValueKind.Mul : ValueKind.Div;
-        }
-        foreach (int c in d.Comps)
-        {
-            var args = new List<Arg>();
-            for (int j = 1; j < ops.Count; j++)
-            {
-                args.Add(Read(j, c, s.Type));
-            }
-            Store(d, c, Finish(Make(kind, stored, _inst.opcode.ToString(), args), c, StageRole.Pre, sat));
-        }
-    }
-
-    private void TypedOp(string name, ScalarType result, int dst, ScalarType[] src, bool sat)
-    {
-        Dest d = Dst(_inst.operands[dst]);
-        if (d == null)
-        {
-            return;
-        }
-        foreach (int c in d.Comps)
+            Opcode.add => ValueKind.Add,
+            Opcode.mul => ValueKind.Mul,
+            Opcode.div => ValueKind.Div,
+            _ => ValueKind.Op,
+        };
+        bool saturate = operation.Saturates(_inst);
+        foreach (int c in destination.Comps)
         {
             var args = new List<Arg>();
-            for (int j = 0; j < src.Length; j++)
+            for (int i = 0; i < operation.Sources.Length; i++)
             {
-                args.Add(Read(dst + 1 + j, c, src[j]));
+                args.Add(Read(destinationOperand + 1 + i, c, operation.Sources[i]));
             }
-            Store(d, c, Finish(Make(ValueKind.Op, result, name, args), c, StageRole.Pre, sat));
+            Store(destination, c, Finish(Make(kind, operation.Result, _inst.opcode.ToString(), args), c, StageRole.Pre, saturate));
         }
     }
 

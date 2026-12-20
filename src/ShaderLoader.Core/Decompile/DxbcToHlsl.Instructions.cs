@@ -13,76 +13,6 @@ public partial class DxbcToHlsl
         _body.Append(new string(' ', _indent * 4)).AppendLine(text);
     }
 
-    internal enum Shape { Bin, Call, Cmp }
-
-    // The instructions that apply one HLSL operator or function to their operands, component by component. Cmp gives masks.
-    internal sealed class Simple
-    {
-        public readonly Shape Shape;
-        public readonly ScalarType Type;
-        public readonly string Hlsl;
-        public readonly ScalarType? Result;
-
-        public Simple(Shape shape, ScalarType type, string hlsl, ScalarType? result)
-        {
-            Shape = shape;
-            Type = type;
-            Hlsl = hlsl;
-            Result = result;
-        }
-
-        // The type of the stored result.
-        public ScalarType Stored => Shape == Shape.Cmp ? ScalarType.UInt : Result ?? Type;
-    }
-
-    internal static readonly Dictionary<Opcode, Simple> Simples = new Dictionary<Opcode, Simple>
-    {
-        [Opcode.add] = new Simple(Shape.Bin, ScalarType.Float, "+", null),
-        [Opcode.mul] = new Simple(Shape.Bin, ScalarType.Float, "*", null),
-        [Opcode.div] = new Simple(Shape.Bin, ScalarType.Float, "/", null),
-        [Opcode.min] = new Simple(Shape.Call, ScalarType.Float, "min", null),
-        [Opcode.max] = new Simple(Shape.Call, ScalarType.Float, "max", null),
-        [Opcode.sqrt] = new Simple(Shape.Call, ScalarType.Float, "sqrt", null),
-        [Opcode.rsq] = new Simple(Shape.Call, ScalarType.Float, "rsqrt", null),
-        [Opcode.rcp] = new Simple(Shape.Call, ScalarType.Float, "rcp", null),
-        [Opcode.log] = new Simple(Shape.Call, ScalarType.Float, "log2", null),
-        [Opcode.exp] = new Simple(Shape.Call, ScalarType.Float, "exp2", null),
-        [Opcode.frc] = new Simple(Shape.Call, ScalarType.Float, "frac", null),
-        [Opcode.round_ne] = new Simple(Shape.Call, ScalarType.Float, "round", null),
-        [Opcode.round_ni] = new Simple(Shape.Call, ScalarType.Float, "floor", null),
-        [Opcode.round_pi] = new Simple(Shape.Call, ScalarType.Float, "ceil", null),
-        [Opcode.round_z] = new Simple(Shape.Call, ScalarType.Float, "trunc", null),
-        [Opcode.deriv_rtx] = new Simple(Shape.Call, ScalarType.Float, "ddx", null),
-        [Opcode.deriv_rty] = new Simple(Shape.Call, ScalarType.Float, "ddy", null),
-        [Opcode.deriv_rtx_coarse] = new Simple(Shape.Call, ScalarType.Float, "ddx_coarse", null),
-        [Opcode.deriv_rty_coarse] = new Simple(Shape.Call, ScalarType.Float, "ddy_coarse", null),
-        [Opcode.deriv_rtx_fine] = new Simple(Shape.Call, ScalarType.Float, "ddx_fine", null),
-        [Opcode.deriv_rty_fine] = new Simple(Shape.Call, ScalarType.Float, "ddy_fine", null),
-        [Opcode.eq] = new Simple(Shape.Cmp, ScalarType.Float, "==", null),
-        [Opcode.ne] = new Simple(Shape.Cmp, ScalarType.Float, "!=", null),
-        [Opcode.lt] = new Simple(Shape.Cmp, ScalarType.Float, "<", null),
-        [Opcode.ge] = new Simple(Shape.Cmp, ScalarType.Float, ">=", null),
-        [Opcode.ieq] = new Simple(Shape.Cmp, ScalarType.Int, "==", null),
-        [Opcode.ine] = new Simple(Shape.Cmp, ScalarType.Int, "!=", null),
-        [Opcode.ilt] = new Simple(Shape.Cmp, ScalarType.Int, "<", null),
-        [Opcode.ige] = new Simple(Shape.Cmp, ScalarType.Int, ">=", null),
-        [Opcode.ult] = new Simple(Shape.Cmp, ScalarType.UInt, "<", null),
-        [Opcode.uge] = new Simple(Shape.Cmp, ScalarType.UInt, ">=", null),
-        [Opcode.iadd] = new Simple(Shape.Bin, ScalarType.Int, "+", null),
-        [Opcode.imin] = new Simple(Shape.Call, ScalarType.Int, "min", null),
-        [Opcode.imax] = new Simple(Shape.Call, ScalarType.Int, "max", null),
-        [Opcode.umin] = new Simple(Shape.Call, ScalarType.UInt, "min", null),
-        [Opcode.umax] = new Simple(Shape.Call, ScalarType.UInt, "max", null),
-        [Opcode.and] = new Simple(Shape.Bin, ScalarType.UInt, "&", null),
-        [Opcode.or] = new Simple(Shape.Bin, ScalarType.UInt, "|", null),
-        [Opcode.xor] = new Simple(Shape.Bin, ScalarType.UInt, "^", null),
-        [Opcode.countbits] = new Simple(Shape.Call, ScalarType.UInt, "countbits", null),
-        [Opcode.bfrev] = new Simple(Shape.Call, ScalarType.UInt, "reversebits", null),
-        [Opcode.firstbit_hi] = new Simple(Shape.Call, ScalarType.UInt, "firstbithigh", null),
-        [Opcode.firstbit_lo] = new Simple(Shape.Call, ScalarType.UInt, "firstbitlow", null),
-        [Opcode.f32tof16] = new Simple(Shape.Call, ScalarType.Float, "f32tof16", ScalarType.UInt),
-    };
-
     private void WriteLines(IEnumerable<string> lines)
     {
         if (lines == null)
@@ -147,20 +77,9 @@ public partial class DxbcToHlsl
     {
         var ops = inst.operands;
         bool sat = inst.saturated;
-        if (Simples.TryGetValue(inst.opcode, out Simple simple))
+        if (ComponentOperation.All.TryGetValue(inst.opcode, out ComponentOperation operation))
         {
-            switch (simple.Shape)
-            {
-                case Shape.Bin:
-                    Bin(inst, simple.Type, simple.Hlsl);
-                    break;
-                case Shape.Call:
-                    Call(inst, simple.Type, simple.Hlsl, simple.Result);
-                    break;
-                default:
-                    Cmp(inst, simple.Type, simple.Hlsl);
-                    break;
-            }
+            WriteComponentOperation(inst, operation);
             return;
         }
         switch (inst.opcode)
@@ -202,71 +121,9 @@ public partial class DxbcToHlsl
                 WriteLine("}");
                 break;
             }
-            case Opcode.imad:
-            case Opcode.umad:
-            {
-                ScalarType t = inst.opcode == Opcode.imad ? ScalarType.Int : ScalarType.UInt;
-                WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[1], c, t))} * {Paren(OperandText(ops[2], c, t))} + {Paren(OperandText(ops[3], c, t))}", t, false);
-                break;
-            }
-            case Opcode.imul:
-            case Opcode.umul:
-            {
-                ScalarType t = inst.opcode == Opcode.imul ? ScalarType.Int : ScalarType.UInt;
-                if (ops[0].operand != Operand.Null)
-                {
-                    throw new NotSupportedException($"{inst.opcode} high result");
-                }
-                WriteAssignment(ops[1], c => $"{Paren(OperandText(ops[2], c, t))} * {Paren(OperandText(ops[3], c, t))}", t, false);
-                break;
-            }
             case Opcode.udiv:
                 WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[2], c, ScalarType.UInt))} / {Paren(OperandText(ops[3], c, ScalarType.UInt))}", ScalarType.UInt, false);
                 WriteAssignment(ops[1], c => $"{Paren(OperandText(ops[2], c, ScalarType.UInt))} % {Paren(OperandText(ops[3], c, ScalarType.UInt))}", ScalarType.UInt, false);
-                break;
-            case Opcode.ineg:
-                WriteAssignment(ops[0], c => $"-{Paren(OperandText(ops[1], c, ScalarType.Int))}", ScalarType.Int, false);
-                break;
-            case Opcode.not:
-                WriteAssignment(ops[0], c => $"~{Paren(OperandText(ops[1], c, ScalarType.UInt))}", ScalarType.UInt, false);
-                break;
-            case Opcode.ishl:
-                WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[1], c, ScalarType.Int))} << {Paren(OperandText(ops[2], c, ScalarType.UInt))}", ScalarType.Int, false);
-                break;
-            case Opcode.ishr:
-                WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[1], c, ScalarType.Int))} >> {Paren(OperandText(ops[2], c, ScalarType.UInt))}", ScalarType.Int, false);
-                break;
-            case Opcode.ushr:
-                WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[1], c, ScalarType.UInt))} >> {Paren(OperandText(ops[2], c, ScalarType.UInt))}", ScalarType.UInt, false);
-                break;
-            case Opcode.firstbit_shi:
-                WriteAssignment(ops[0], c => $"firstbithigh({OperandText(ops[1], c, ScalarType.Int)})", ScalarType.UInt, false);
-                break;
-            case Opcode.ubfe:
-            case Opcode.ibfe:
-            {
-                // width, offset, value; widths and offsets are taken mod 32 and a zero width gives 0.
-                ScalarType t = inst.opcode == Opcode.ubfe ? ScalarType.UInt : ScalarType.Int;
-                WriteAssignment(ops[0], c => BitExtract(OperandText(ops[1], c, ScalarType.UInt), OperandText(ops[2], c, ScalarType.UInt), OperandText(ops[3], c, t), c.Length, t), t, false);
-                break;
-            }
-            case Opcode.bfi:
-                WriteAssignment(ops[0], c => BitInsert(OperandText(ops[1], c, ScalarType.UInt), OperandText(ops[2], c, ScalarType.UInt), OperandText(ops[3], c, ScalarType.UInt), OperandText(ops[4], c, ScalarType.UInt), c.Length), ScalarType.UInt, false);
-                break;
-            case Opcode.itof:
-                WriteAssignment(ops[0], c => $"{TypeName(ScalarType.Float, c.Length)}({OperandText(ops[1], c, ScalarType.Int)})", ScalarType.Float, sat);
-                break;
-            case Opcode.utof:
-                WriteAssignment(ops[0], c => $"{TypeName(ScalarType.Float, c.Length)}({OperandText(ops[1], c, ScalarType.UInt)})", ScalarType.Float, sat);
-                break;
-            case Opcode.ftoi:
-                WriteAssignment(ops[0], c => $"{TypeName(ScalarType.Int, c.Length)}({OperandText(ops[1], c, ScalarType.Float)})", ScalarType.Int, false);
-                break;
-            case Opcode.ftou:
-                WriteAssignment(ops[0], c => $"{TypeName(ScalarType.UInt, c.Length)}({OperandText(ops[1], c, ScalarType.Float)})", ScalarType.UInt, false);
-                break;
-            case Opcode.f16tof32:
-                WriteAssignment(ops[0], c => $"f16tof32({OperandText(ops[1], c, ScalarType.UInt)})", ScalarType.Float, sat);
                 break;
             case Opcode.sample:
             case Opcode.sample_l:
@@ -357,23 +214,23 @@ public partial class DxbcToHlsl
         }
     }
 
-    private void Bin(SHDRInstruction inst, ScalarType t, string op)
+    private void WriteComponentOperation(SHDRInstruction instruction, ComponentOperation operation)
     {
-        var ops = inst.operands;
-        WriteAssignment(ops[0], c => $"{Paren(OperandText(ops[1], c, t))} {op} {Paren(OperandText(ops[2], c, t))}", t, inst.saturated && t == ScalarType.Float);
-    }
-
-    private void Call(SHDRInstruction inst, ScalarType t, string fn, ScalarType? result = null)
-    {
-        var ops = inst.operands;
-        string args(int[] c) => string.Join(", ", ops.Skip(1).Select(o => OperandText(o, c, t)));
-        WriteAssignment(ops[0], c => $"{fn}({args(c)})", result ?? t, inst.saturated && (result ?? t) == ScalarType.Float);
-    }
-
-    private void Cmp(SHDRInstruction inst, ScalarType t, string op)
-    {
-        var ops = inst.operands;
-        WriteAssignment(ops[0], c => $"msk({Paren(OperandText(ops[1], c, t))} {op} {Paren(OperandText(ops[2], c, t))})", ScalarType.UInt, false);
+        var operands = instruction.operands;
+        int destination = operation.DestinationOperand;
+        if (destination == 1 && operands[0].operand != Operand.Null)
+        {
+            throw new NotSupportedException($"{instruction.opcode} high result");
+        }
+        WriteAssignment(operands[destination], components =>
+        {
+            var texts = new string[operation.Sources.Length];
+            for (int i = 0; i < texts.Length; i++)
+            {
+                texts[i] = OperandText(operands[destination + 1 + i], components, operation.Sources[i]);
+            }
+            return operation.Text(texts, components.Length);
+        }, operation.Result, operation.Saturates(instruction));
     }
 
     private void Dot(SHDRInstruction inst, int n)
@@ -384,28 +241,6 @@ public partial class DxbcToHlsl
             string game = $"dot({OperandText(ops[1], Range(n), ScalarType.Float)}, {OperandText(ops[2], Range(n), ScalarType.Float)})";
             return _hooks == null ? game : ReplaceInner(game, c, ScalarType.Float, StageRole.Dot, true);
         }, ScalarType.Float, inst.saturated, scalar: true);
-    }
-
-    private static string BitExtract(string width, string offset, string value, int n, ScalarType t)
-    {
-        string ut = TypeName(ScalarType.UInt, n);
-        string w = $"({ut}({width}) & 31u)";
-        string o = $"({ut}({offset}) & 31u)";
-        if (t == ScalarType.UInt)
-        {
-            return $"({w} == 0u ? 0u : ((({ut}){value} << (32u - {w} - {o})) >> (32u - {w})))";
-        }
-        string it = TypeName(ScalarType.Int, n);
-        return $"({w} == 0u ? 0 : ((({it}){value} << (32u - {w} - {o})) >> (32u - {w})))";
-    }
-
-    private static string BitInsert(string width, string offset, string insert, string baseValue, int n)
-    {
-        string ut = TypeName(ScalarType.UInt, n);
-        string w = $"({ut}({width}) & 31u)";
-        string o = $"({ut}({offset}) & 31u)";
-        string mask = $"(((1u << {w}) - 1u) << {o})";
-        return $"((({insert}) << {o}) & {mask}) | (({baseValue}) & ~{mask})";
     }
 
     internal static int CoordinateCount(ResourceDimension d) => d switch
