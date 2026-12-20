@@ -114,9 +114,9 @@ public sealed class Value
     // It is a stage input, at most moved or negated.
     public bool IsInterpolant => Nodes.All(Program.IsInterpolant);
 
-    // Follows the only use as long as there is one and a value uses it; with constants: true only through values that take
+    // Follows the only use as long as there is one and a value uses it; with throughConstantsOnly: true only through values that take
     // nothing but constants besides it. Gives the last value reached.
-    public Value Chain(bool constants = false)
+    public Value Chain(bool throughConstantsOnly = false)
     {
         Program.RequireScalar(this, "Chain");
         Node node = Nodes[0];
@@ -124,7 +124,7 @@ public sealed class Value
         {
             Node user = node.Uses[0].To;
             Node current = node;
-            if (constants && !user.Args.All(a => a == current || a.Kind == ValueKind.Constant))
+            if (throughConstantsOnly && !user.Args.All(a => a == current || a.Kind == ValueKind.Constant))
             {
                 break;
             }

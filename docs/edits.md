@@ -60,7 +60,7 @@ Values are scalars in static single assignment form, taken from the instruction 
 | `v.Leaves` | the names of all leaves the value depends on |
 | `v.IsInterpolant` | it is a stage input, at most moved or negated |
 | `v.Uses` | the values computed directly from it; each `Use` is an operand, so one value used twice gives two |
-| `v.Chain(...)` | follows the only use, and stops before a value that is used more than once or (`constants: true`) that takes anything but constants and the value itself |
+| `v.Chain(...)` | follows the only use, and stops before a value that is used more than once or (`throughConstantsOnly: true`) that takes anything but constants and the value itself |
 | `a.Joins(b)` | the first values that depend on both, with how they combine: `Scale` (multiply, divide) or `Mix` (anything else) |
 | `x.Meets(input)` | whether the value ever flows into one that also depends on `input` |
 | `x.Reaches(value)` | whether the value flows into this one. Tells the uses of a shared value apart, where `Meets` is true for nearly all |

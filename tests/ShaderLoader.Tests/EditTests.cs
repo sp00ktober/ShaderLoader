@@ -142,7 +142,7 @@ public partial class EditTests
             Assert.AreEqual(ValueKind.Mul, x.Kind);
             var chain = x.Chain();
             Assert.AreEqual(ValueKind.Mul, chain.Kind);
-            Assert.AreEqual(2, x.Chain(constants: true).Uses.Count(u => u.Sink == SinkKind.None));
+            Assert.AreEqual(2, x.Chain(throughConstantsOnly: true).Uses.Count(u => u.Sink == SinkKind.None));
         });
         Edited("Mixed", Shared(), p =>
         {
@@ -150,7 +150,7 @@ public partial class EditTests
             var product = k.Uses.One().User;
             Assert.AreEqual(ValueKind.Mul, product.Kind);
             // Through constants only: the product goes straight to the output.
-            Assert.AreEqual(1, product.Chain(constants: true).Uses.Count);
+            Assert.AreEqual(1, product.Chain(throughConstantsOnly: true).Uses.Count);
             Assert.AreEqual(SinkKind.Output, product.Chain().Uses.One().Sink);
         });
     }
