@@ -46,6 +46,8 @@ Values are scalars in static single assignment form, taken from the instruction 
   and absolute value are values of their own, so each can be found and replaced. A plain move is the same value.
 - `if`/`else` joins are `Select` values of the condition and both sides. The game's programs have no loops; a program with
   one throws.
+- A `mad` is printed as the `mad` intrinsic, which both compilers keep as one instruction: a product and a sum round once
+  more, and noise made of `frac` shows it. Where an edit replaces the product it becomes a product and a sum.
 - Leaves: `Input` (a cbuffer member's component, by name), `StageInput` (a stage input, by semantic), `Constant`.
   A texture read is a value of its texture (by name) and its coordinates.
 - A `Value` here is one scalar or the 2-4 scalars of a vector, in order.

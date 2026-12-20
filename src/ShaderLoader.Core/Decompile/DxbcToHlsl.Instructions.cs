@@ -119,9 +119,11 @@ public partial class DxbcToHlsl
             case Opcode.mad:
                 WriteAssignment(operands[0], components =>
                 {
-                    string product = $"{Paren(OperandText(operands[1], components, Float))} * {Paren(OperandText(operands[2], components, Float))}";
-                    product = _hooks == null ? product : ReplaceInner(product, components, Float, InnerRole.Product, false);
-                    return $"{product} + {Paren(OperandText(operands[3], components, Float))}";
+                    string a = OperandText(operands[1], components, Float), b = OperandText(operands[2], components, Float);
+                    string product = $"{Paren(a)} * {Paren(b)}", addend = OperandText(operands[3], components, Float);
+                    string edited = _hooks == null ? product : ReplaceInner(product, components, Float, InnerRole.Product, false);
+                    // The compilers split a * b + c into two instructions, which rounds once more than the game's one.
+                    return edited == product ? $"mad({a}, {b}, {addend})" : $"{edited} + {Paren(addend)}";
                 }, Float, saturate);
                 break;
             case Opcode.dp2: WriteDot(instruction, 2); break;

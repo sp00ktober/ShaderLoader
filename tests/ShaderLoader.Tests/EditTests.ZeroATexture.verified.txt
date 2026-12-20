@@ -18,7 +18,7 @@ void run()
 {
     uint4 r0 = 0;
     r0.xyzw = asuint(float4(0.0, 0.0, 0.0, 0.0).xyzw);
-    o0.xyzw = asuint((asfloat(r0.xyzw)) * _Tint.xyzw + _Bias.xyzw);
+    o0.xyzw = asuint(mad(asfloat(r0.xyzw), _Tint.xyzw, _Bias.xyzw));
     return;
 }
 

@@ -19,7 +19,7 @@ void run()
     r0.x = msk(0.5 < _Mode.x);
     if (r0.x != 0u)
     {
-        o0.xyzw = asuint(_Day.xyzw * v0.xxxx + v0.yyyy);
+        o0.xyzw = asuint(mad(_Day.xyzw, v0.xxxx, v0.yyyy));
     }
     else
     {

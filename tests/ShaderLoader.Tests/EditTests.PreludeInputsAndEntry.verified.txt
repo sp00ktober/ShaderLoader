@@ -31,7 +31,7 @@ void run()
     r0.x = asuint((asfloat(r0.x)) * _Gain.x);
     r0.y = asuint(saturate(dot(v0.xyz, ((float4)(_My_Dirs[1])).xyz)));
     r0.y = asuint(float(Scaled((asfloat(r0.y)))));
-    r0.xyz = asuint((asfloat(r0.yyy)) * _LightColor.xyz + (asfloat(r0.xxx)));
+    r0.xyz = asuint(mad(asfloat(r0.yyy), _LightColor.xyz, asfloat(r0.xxx)));
     r0.w = asuint(dot(_Other.xyz, ((float4)(_My_Dirs[1])).xyz));
     o0.xyz = asuint((asfloat(r0.www)) + (asfloat(r0.xyz)));
     o0.w = 0x3f800000u;

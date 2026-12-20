@@ -51,12 +51,12 @@ void run()
     r1.x = asuint((asfloat(r0.w)) * (asfloat(r0.w)));
     r1.x = asuint(float(Amount((asfloat(r1.x)))));
     r1.x = asuint((asfloat(r1.x)) * _Use.x);
-    r0.xyz = asuint((asfloat(r1.xxx)) * (asfloat(r0.xyz)) + _Sky.xyz);
+    r0.xyz = asuint(mad(asfloat(r1.xxx), asfloat(r0.xyz), _Sky.xyz));
     r1.x = asuint(dot(v1.xyz, ((float4)(sunDir)).xyz));
     uint s12_1 = r1.x;
     s12_1 = asuint(float(Night((asfloat(s12_1)))));
     r1.x = asuint(saturate((-(asfloat(s12_1))) + 0.1));
-    o0.xyz = asuint((asfloat(r0.xyz)) * (asfloat(r0.www)) + (asfloat(r1.xxx)));
+    o0.xyz = asuint(mad(asfloat(r0.xyz), asfloat(r0.www), asfloat(r1.xxx)));
     o0.w = asuint((asfloat(r0.w)) + (asfloat(r1.x)));
     return;
 }
