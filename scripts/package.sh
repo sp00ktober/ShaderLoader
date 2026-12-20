@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 decompiler/fetch.sh
 rm -rf dist/ShaderLoader
-dotnet build src/ShaderLoader -c Release -nologo -v q -p:ContinuousIntegrationBuild=true "$@"
+dotnet build src/ShaderLoader -c Release -nologo -v q --no-incremental -p:ContinuousIntegrationBuild=true "$@"
 rm -f dist/ShaderLoader/*.pdb
 dotnet tool restore
 dotnet tool run tcli build --package-version "$(dotnet msbuild src/ShaderLoader -getProperty:Version)"
