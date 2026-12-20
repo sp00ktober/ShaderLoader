@@ -252,7 +252,6 @@ public partial class DxbcToHlsl
         }, Float, instruction.saturated, scalar: true);
     }
 
-    // The angle is read once for both results.
     // With both results live the first may overwrite an operand the second reads, so the operands are read once, first.
     private void WriteUnsignedDivision(SHDRInstruction instruction)
     {
@@ -272,6 +271,7 @@ public partial class DxbcToHlsl
         CloseBlock();
     }
 
+    // The angle is read once for both results.
     private void WriteSineCosine(SHDRInstruction instruction)
     {
         var operands = instruction.operands;
