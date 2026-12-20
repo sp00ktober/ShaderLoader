@@ -5,7 +5,7 @@ using EditProgram = ShaderLoader.Edits.Program;
 
 namespace ShaderLoader.Tests;
 
-// The edit API on programs of our own (Shaders/*.hlsl, compiled once to Dxbc/*.dxbc): what the queries find, what the
+// The edit API on programs of our own (Shaders/*.hlsl, compiled once to Dxbc/*.ms.dxbc): what the queries find, what the
 // replacements print (snapshots), and each error.
 [TestClass]
 [UsesVerify]
@@ -25,7 +25,7 @@ public partial class EditTests
 
     private static SourceProgram Source(string name, ParamsBlob blob, string[] keywords = null)
     {
-        byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".dxbc"));
+        byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".ms.dxbc"));
         var program = new ShaderProgram
         {
             Index = 3,

@@ -3,15 +3,15 @@ using ShaderLoader.Decompile;
 
 namespace ShaderLoader.Tests;
 
-// The decompiler's HLSL for programs of our own (Shaders/*.hlsl, compiled once under Wine to Dxbc/*.dxbc, see
-// tools/compile.sh --source) against stored snapshots.
+// The decompiler's HLSL for programs of our own (Shaders/*.hlsl, compiled once under Wine to Dxbc/*.ms.dxbc, see
+// tools/compile.sh --source --only ms) against stored snapshots.
 [TestClass]
 [UsesVerify]
 public partial class DecompileTests
 {
     private static Task Check(string name, ParamsBlob parameters)
     {
-        var dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".dxbc"));
+        var dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".ms.dxbc"));
         var hlsl = new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(dxbc)), parameters.Build()).Write();
         return Verify(hlsl, "txt").UseParameters(name);
     }
