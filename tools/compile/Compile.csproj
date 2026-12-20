@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Compiles a dump's HLSL with a d3dcompiler DLL under Wine (tools/compile.sh); a Windows program. -->
+  <!-- Compiles HLSL with a d3dcompiler DLL under Wine (tools/compile.sh); a Windows program. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
@@ -9,8 +9,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/ShaderLoader.Core/HlslCompiler.cs" Link="HlslCompiler.cs" />
-    <Compile Include="../../src/ShaderLoader.Core/IHlslCompiler.cs" Link="IHlslCompiler.cs" />
-    <Compile Include="../../src/ShaderLoader.Core/Hashing.cs" Link="Hashing.cs" />
+    <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
   </ItemGroup>
 </Project>

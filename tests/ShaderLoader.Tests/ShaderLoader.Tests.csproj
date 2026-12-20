@@ -5,7 +5,7 @@
     <RootNamespace>ShaderLoader.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Verify.MSTest" Version="28.*" />
+    <PackageReference Include="Verify.MSTest" Version="28.16.0" />
     <ProjectReference Include="../../src/ShaderLoader.Core/ShaderLoader.Core.csproj" />
     <Content Include="Dxbc/*.dxbc" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures/*.dxbc;Fixtures/study.bundle" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

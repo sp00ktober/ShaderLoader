@@ -1,0 +1,38 @@
+uint msk(bool b) { return b ? 0xffffffffu : 0u; }
+uint2 msk(bool2 b) { return b ? uint2(0xffffffffu, 0xffffffffu) : uint2(0u, 0u); }
+uint3 msk(bool3 b) { return b ? uint3(0xffffffffu, 0xffffffffu, 0xffffffffu) : uint3(0u, 0u, 0u); }
+uint4 msk(bool4 b) { return b ? uint4(0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu) : uint4(0u, 0u, 0u, 0u); }
+
+
+static float4 v0;
+static uint4 o0;
+
+void run()
+{
+    uint4 r0 = 0;
+    uint4 r1 = 0;
+    o0.w = 0x3f800000u;
+    r0.xy = uint2(v0.xy);
+    r0.y = asuint((asint(r0.y)) + 1);
+    r0.z = asuint((asint(r0.y)) + (asint(r0.x)));
+    {
+        uint4 dividend = r0.xxxx;
+        uint4 divisor = r0.yyyy;
+        r0.x = dividend.x / divisor.x;
+        r1.x = dividend.x % divisor.x;
+    }
+    o0.xz = asuint(float2(r0.xz));
+    o0.y = asuint(float(r1.x));
+    return;
+}
+
+void main(
+    float4 in_TEXCOORD0 : TEXCOORD0,
+    out float4 out_SV_Target0 : SV_Target0)
+{
+    v0 = 0;
+    v0.xyzw = in_TEXCOORD0;
+    o0 = 0;
+    run();
+    out_SV_Target0 = asfloat(o0.xyzw);
+}

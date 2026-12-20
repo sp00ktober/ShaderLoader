@@ -45,62 +45,57 @@ public sealed class Found<T> : IReadOnlyList<T>
 public sealed class Join
 {
     public Value Value { get; internal set; }
-    public JoinKind How { get; internal set; }
+    public JoinKind Kind { get; internal set; }
 }
 
 // An operand of a value or a sink: one value used by another, or by an output or a discard.
 public sealed class Use
 {
-    internal readonly Program P;
-    internal readonly Edge E;
+    internal readonly Program Program;
+    internal readonly Edge Edge;
 
     internal Use(Program program, Edge edge)
     {
-        P = program;
-        E = edge;
+        Program = program;
+        Edge = edge;
     }
 
-    // The value used, and the value that uses it (null for a sink).
-    public Value Value => P.Wrap(E.From);
+    // The value that uses it (null for a sink).
+    public Value User => Edge.To == null ? null : Program.ValueOf(Edge.To);
 
-    public Value User => E.To == null ? null : P.Wrap(E.To);
+    public SinkKind Sink => Edge.Sink;
 
-    public SinkKind Sink => E.Sink;
+    public Found<Join> Joins(string input) => Program.Joins(UserNodes(), Program.LeavesNamed(input), $"use.Joins(\"{input}\")");
 
-    // The position among the user's operands.
-    public int Operand => E.Operand;
-
-    public Found<Join> Joins(string input) => P.Joins(UserNodes(), P.Leaf(input), $"use.Joins(\"{input}\")");
-
-    public Found<Join> Joins(Value other) => P.Joins(UserNodes(), other.Nodes, "use.Joins(value)");
+    public Found<Join> Joins(Value other) => Program.Joins(UserNodes(), other.Nodes, "use.Joins(value)");
 
     public bool Meets(string input) => Joins(input).Count > 0;
 
-    public bool Scales(string input) => P.Scales(Joins(input));
+    public bool Scales(string input) => Program.Scales(Joins(input));
 
     // The user of this use is, or flows into, the value; a sink reaches nothing.
-    public bool Reaches(Value other) => E.To != null && P.Reaches(UserNodes(), other.Nodes);
+    public bool Reaches(Value other) => Edge.To != null && Program.Reaches(UserNodes(), other.Nodes);
 
-    internal Node[] UserNodes() => E.To == null ? new Node[0] : new[] { E.To };
+    internal Node[] UserNodes() => Edge.To == null ? Array.Empty<Node>() : new[] { Edge.To };
 
-    public override string ToString() => E.To == null ? $"use by {E.Sink}" : $"use {E.Operand} of {E.To.Kind}";
+    public override string ToString() => Edge.To == null ? $"use by {Edge.Sink}" : $"use {Edge.OperandIndex} of {Edge.To.Kind}";
 }
 
 // One scalar or the 2-4 scalars of a vector, in order.
 public sealed class Value
 {
-    internal readonly Program P;
+    internal readonly Program Program;
     internal readonly Node[] Nodes;
 
     internal Value(Program program, Node[] nodes)
     {
-        P = program;
+        Program = program;
         Nodes = nodes;
     }
 
     public int Count => Nodes.Length;
 
-    public Value this[int index] => new Value(P, new[] { Nodes[index] });
+    public Value this[int index] => new Value(Program, new[] { Nodes[index] });
 
     public ValueKind Kind => Nodes[0].Kind;
 
@@ -108,61 +103,61 @@ public sealed class Value
     public int Order => Nodes[0].Id;
 
     // The game computes it as a float: only such values can be replaced.
-    public bool IsFloat => Nodes.All(n => n.Float);
+    public bool IsFloat => Nodes.All(n => n.IsFloat);
 
     // The values computed directly from it; one value used twice by another gives two uses.
-    public Found<Use> Uses => new Found<Use>(P, "Uses", Nodes.SelectMany(n => n.Uses).Select(e => new Use(P, e)));
+    public Found<Use> Uses => new Found<Use>(Program, "Uses", Nodes.SelectMany(n => n.Uses).Select(edge => new Use(Program, edge)));
 
     // The names of the inputs, stage inputs and textures it depends on.
-    public IReadOnlyList<string> Leaves => P.LeavesOf(Nodes);
+    public IReadOnlyList<string> Leaves => Program.LeavesOf(Nodes);
 
     // It is a stage input, at most moved or negated.
-    public bool IsInterpolant => Nodes.All(P.IsInterpolant);
+    public bool IsStageInput => Nodes.All(Program.IsStageInput);
 
-    // Follows the only use as long as there is one and a value uses it; with constants: true only through values that take
+    // Follows the only use as long as there is one and a value uses it; with throughConstantsOnly: true only through values that take
     // nothing but constants besides it. Gives the last value reached.
-    public Value Chain(bool constants = false)
+    public Value Chain(bool throughConstantsOnly = false)
     {
-        P.Scalar(this, "Chain");
-        Node n = Nodes[0];
-        while (n.Uses.Count == 1 && n.Uses[0].To != null)
+        Program.RequireScalar(this, "Chain");
+        Node node = Nodes[0];
+        while (node.Uses.Count == 1 && node.Uses[0].To != null)
         {
-            Node user = n.Uses[0].To;
-            Node current = n;
-            if (constants && !user.Args.All(a => a == current || a.Kind == ValueKind.Constant))
+            Node user = node.Uses[0].To;
+            Node current = node;
+            if (throughConstantsOnly && !user.Args.All(a => a == current || a.Kind == ValueKind.Constant))
             {
                 break;
             }
-            n = user;
+            node = user;
         }
-        return P.Wrap(n);
+        return Program.ValueOf(node);
     }
 
-    public Found<Join> Joins(string input) => P.Joins(Nodes, P.Leaf(input), $"Joins(\"{input}\")");
+    public Found<Join> Joins(string input) => Program.Joins(Nodes, Program.LeavesNamed(input), $"Joins(\"{input}\")");
 
-    public Found<Join> Joins(Value other) => P.Joins(Nodes, other.Nodes, "Joins(value)");
+    public Found<Join> Joins(Value other) => Program.Joins(Nodes, other.Nodes, "Joins(value)");
 
     public bool Meets(string input) => Joins(input).Count > 0;
 
-    public bool Scales(string input) => P.Scales(Joins(input));
+    public bool Scales(string input) => Program.Scales(Joins(input));
 
     // The value is, or flows into, every value of other: a plain data-flow test, unlike Meets, which also holds when the
     // two only join later.
-    public bool Reaches(Value other) => P.Reaches(Nodes, other.Nodes);
+    public bool Reaches(Value other) => Program.Reaches(Nodes, other.Nodes);
 
     // The value becomes expr for all its uses: {0} is the game's value, {1}... the args. The arguments must be computed
     // before it, on every path.
     public void Replace(string expr, params Value[] args)
     {
-        P.Scalar(this, "Replace");
-        P.Plan.ReplaceAll(Nodes[0], expr, args);
+        Program.RequireScalar(this, "Replace");
+        Program.Plan.ReplaceAll(Nodes[0], expr, args);
     }
 
     // The same for these uses only; the others keep the game's value.
     public void Replace(IEnumerable<Use> uses, string expr, params Value[] args)
     {
-        P.Scalar(this, "Replace");
-        P.Plan.ReplaceUses(uses.ToList(), expr, args);
+        Program.RequireScalar(this, "Replace");
+        Program.Plan.ReplaceUses(uses.ToList(), expr, args);
     }
 
     // An HLSL expression: this value computed again with expr in place of the value from. Between the two only float
@@ -170,9 +165,9 @@ public sealed class Value
     // the Replace call it is used in.
     public string Again(Value from, string expr)
     {
-        P.Scalar(this, "Again");
-        P.Scalar(from, "Again");
-        return P.Again(Nodes[0], from.Nodes[0], expr);
+        Program.RequireScalar(this, "Again");
+        Program.RequireScalar(from, "Again");
+        return AgainExpression.Of(Program, Nodes[0], from.Nodes[0], expr);
     }
 
     public override string ToString() => string.Join(",", Nodes.Select(n => n.Kind.ToString()));
@@ -181,14 +176,14 @@ public sealed class Value
 // A dot product with an input as one side. The unsigned dot is what Replace changes; its sign is applied after it.
 public sealed class DotMatch
 {
-    internal readonly Program P;
+    internal readonly Program Program;
     internal readonly Node Dot;
 
     internal DotMatch(Program program, Node dot, Node result, Node[] other)
     {
-        P = program;
+        Program = program;
         Dot = dot;
-        Result = program.Wrap(result);
+        Result = program.ValueOf(result);
         Other = new Value(program, other);
         Sign = dot.Sign;
     }
@@ -201,5 +196,5 @@ public sealed class DotMatch
 
     public int Sign { get; }
 
-    public void Replace(string expr, params Value[] args) => P.Plan.ReplaceAll(Dot, expr, args);
+    public void Replace(string expr, params Value[] args) => Program.Plan.ReplaceAll(Dot, expr, args);
 }

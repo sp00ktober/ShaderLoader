@@ -1,194 +1,167 @@
-using System.Globalization;
 using System.Text;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
-using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
-using USCSandbox.Processor;
-using DxType = AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Type;
+using static ShaderLoader.Decompile.HlslText;
 
 namespace ShaderLoader.Decompile;
 
 // Writes the resource declarations and main().
 public partial class DxbcToHlsl
 {
-    private void WriteResources(StringBuilder sb)
+    private void WriteResources(StringBuilder text)
     {
-        foreach (var cb in _cbs.Values.OrderBy(c => c.Slot))
+        foreach (CBuffer buffer in _cbuffers.Values.OrderBy(b => b.Slot))
         {
-            sb.AppendLine($"cbuffer {cb.Name} : register(b{cb.Slot})");
-            sb.AppendLine("{");
-            if (cb.Raw)
-            {
-                sb.AppendLine($"    float4 cb{cb.Slot}[{cb.Size}] : packoffset(c0);");
-            }
-            foreach (var m in cb.Members)
-            {
-                string scalar = m.Type == T.I ? "int" : m.Type == T.U ? "uint" : "float";
-                string type = m.Matrix ? $"{scalar}{m.Rows}x{m.Columns}" : m.Dim == 1 ? scalar : $"{scalar}{m.Dim}";
-                string array = m.ArraySize > 0 ? $"[{m.ArraySize}]" : "";
-                if (m.RawRows)
-                {
-                    type = "float4";
-                    array = $"[{m.Registers * m.Count}]";
-                }
-                string offset = $"c{m.Start / 16}" + (m.Start % 16 != 0 ? "." + Swz[m.Start % 16 / 4] : "");
-                sb.AppendLine($"    {type} {m.Name}{array} : packoffset({offset});");
-            }
-            sb.AppendLine("};");
+            WriteCBuffer(text, buffer);
         }
-        foreach (var r in _res.Values.OrderBy(r => r.Slot))
+        foreach (BoundResource resource in _resources.Values.OrderBy(r => r.Slot))
         {
-            string ret = r.Return == T.I ? "int4" : r.Return == T.U ? "uint4" : "float4";
-            switch (r.Dim)
-            {
-                case ResourceDimension.structured_buffer:
-                    if (r.Stride == 4)
-                    {
-                        sb.AppendLine($"StructuredBuffer<uint> {r.Name} : register(t{r.Slot});");
-                    }
-                    else
-                    {
-                        sb.AppendLine($"struct Words{r.Slot} {{ uint v[{r.Stride / 4}]; }};");
-                        sb.AppendLine($"StructuredBuffer<Words{r.Slot}> {r.Name} : register(t{r.Slot});");
-                    }
-                    break;
-                case ResourceDimension.raw_buffer:
-                    sb.AppendLine($"ByteAddressBuffer {r.Name} : register(t{r.Slot});");
-                    break;
-                default:
-                    string kind = r.Dim switch
-                    {
-                        ResourceDimension.buffer => "Buffer",
-                        ResourceDimension.texture1d => "Texture1D",
-                        ResourceDimension.texture2d => "Texture2D",
-                        ResourceDimension.texture2dms => "Texture2DMS",
-                        ResourceDimension.texture3d => "Texture3D",
-                        ResourceDimension.texturecube => "TextureCube",
-                        ResourceDimension.texture1darray => "Texture1DArray",
-                        ResourceDimension.texture2darray => "Texture2DArray",
-                        ResourceDimension.texture2dmsarray => "Texture2DMSArray",
-                        ResourceDimension.texturecubearray => "TextureCubeArray",
-                        _ => throw new NotSupportedException($"resource dimension {r.Dim}"),
-                    };
-                    string samples = (r.Dim == ResourceDimension.texture2dms || r.Dim == ResourceDimension.texture2dmsarray) && r.Samples > 0 ? $", {r.Samples}" : "";
-                    sb.AppendLine($"{kind}<{ret}{samples}> {r.Name} : register(t{r.Slot});");
-                    break;
-            }
+            WriteResource(text, resource);
         }
-        foreach (var s in _samplers.OrderBy(s => s.Key))
+        foreach (var sampler in _samplers.OrderBy(s => s.Key))
         {
-            sb.AppendLine($"{(s.Value.Comparison ? "SamplerComparisonState" : "SamplerState")} {s.Value.Name} : register(s{s.Key});");
+            text.AppendLine($"{(sampler.Value.Comparison ? "SamplerComparisonState" : "SamplerState")} {sampler.Value.Name} : register(s{sampler.Key});");
         }
-        if (_icb.Length > 0)
+        if (_immediateConstants.Length > 0)
         {
-            int n = _icb.Length / 4;
-            sb.AppendLine($"static const uint4 icb[{n}] =");
-            sb.AppendLine("{");
-            for (int i = 0; i < n; i++)
+            int rowCount = _immediateConstants.Length / 4;
+            text.AppendLine($"static const uint4 icb[{rowCount}] =");
+            text.AppendLine("{");
+            for (int i = 0; i < rowCount; i++)
             {
-                sb.AppendLine($"    uint4(0x{_icb[4 * i]:x8}u, 0x{_icb[4 * i + 1]:x8}u, 0x{_icb[4 * i + 2]:x8}u, 0x{_icb[4 * i + 3]:x8}u),");
+                text.AppendLine($"    uint4(0x{_immediateConstants[4 * i]:x8}u, 0x{_immediateConstants[4 * i + 1]:x8}u, 0x{_immediateConstants[4 * i + 2]:x8}u, 0x{_immediateConstants[4 * i + 3]:x8}u),");
             }
-            sb.AppendLine("};");
+            text.AppendLine("};");
         }
     }
 
-    private void WriteMain(StringBuilder sb)
+    private static void WriteCBuffer(StringBuilder text, CBuffer buffer)
     {
-        if ((_flags & 4) != 0)
+        text.AppendLine($"cbuffer {buffer.Name} : register(b{buffer.Slot})");
+        text.AppendLine("{");
+        if (buffer.Raw)
         {
-            sb.AppendLine("[earlydepthstencil]");
+            text.AppendLine($"    float4 cb{buffer.Slot}[{buffer.Size}] : packoffset(c0);");
         }
-        var args = new List<string>();
-        foreach (var e in _inputs)
+        foreach (CBufferMember member in buffer.Members)
         {
-            args.Add($"{e.Interpolation}{ElementType(e)} {e.Var} : {e.Semantic}");
+            string type = member.Matrix ? $"{TypeName(member.Type, 1)}{member.Rows}x{member.Columns}" : TypeName(member.Type, member.ComponentCount);
+            string array = member.ArraySize > 0 ? $"[{member.ArraySize}]" : "";
+            if (member.RawRows)
+            {
+                type = "float4";
+                array = $"[{member.Registers * member.Count}]";
+            }
+            string offset = $"c{member.Start / 16}" + (member.Start % 16 != 0 ? "." + ComponentNames[member.Start % 16 / 4] : "");
+            text.AppendLine($"    {type} {member.Name}{array} : packoffset({offset});");
         }
-        foreach (var e in _outputs)
-        {
-            args.Add($"out {ElementType(e)} {e.Var} : {e.Semantic}");
-        }
-        sb.AppendLine("void main(");
-        sb.AppendLine("    " + string.Join(",\n    ", args) + ")");
-        sb.AppendLine("{");
-        foreach (int reg in InputRegisters())
-        {
-            sb.AppendLine($"    v{reg} = 0;");
-        }
-        foreach (var e in _inputs.Where(e => e.Register >= 0))
-        {
-            string value = e.SysValue == 9 ? $"asfloat(msk({e.Var}))" : e.Format == 3 ? e.Var : $"asfloat({e.Var})";
-            sb.AppendLine($"    v{e.Register}.{MaskText(e.Mask)} = {value};");
-        }
-        AppendLines(sb, _hooks?.After(HookPosition.Entry));
-        foreach (int reg in OutputRegisters())
-        {
-            sb.AppendLine($"    o{reg} = 0;");
-        }
-        if (_outputs.Any(o => o.Register < 0))
-        {
-            sb.AppendLine("    oDepth = 0;");
-        }
-        sb.AppendLine($"    {_hooks?.EntryStatement ?? "run();"}");
-        AppendLines(sb, _hooks?.After(HookPosition.Exit));
-        foreach (var e in _outputs)
-        {
-            string value = e.Register < 0 ? "oDepth" : $"o{e.Register}.{MaskText(e.Mask)}";
-            value = e.Register < 0 || e.Format == 1 ? value : e.Format == 2 ? $"asint({value})" : $"asfloat({value})";
-            sb.AppendLine($"    {e.Var} = {value};");
-        }
-        sb.AppendLine("}");
+        text.AppendLine("};");
     }
 
-    private static void AppendLines(StringBuilder sb, IEnumerable<string> lines)
+    private static void WriteResource(StringBuilder text, BoundResource resource)
+    {
+        string register = $"register(t{resource.Slot})";
+        switch (resource.Dimension)
+        {
+            case ResourceDimension.structured_buffer when resource.Stride == 4:
+                text.AppendLine($"StructuredBuffer<uint> {resource.Name} : {register};");
+                break;
+            case ResourceDimension.structured_buffer:
+                text.AppendLine($"struct Words{resource.Slot} {{ uint v[{resource.Stride / 4}]; }};");
+                text.AppendLine($"StructuredBuffer<Words{resource.Slot}> {resource.Name} : {register};");
+                break;
+            case ResourceDimension.raw_buffer:
+                text.AppendLine($"ByteAddressBuffer {resource.Name} : {register};");
+                break;
+            default:
+                string samples = (resource.Dimension == ResourceDimension.texture2dms || resource.Dimension == ResourceDimension.texture2dmsarray) && resource.Samples > 0
+                    ? $", {resource.Samples}" : "";
+                text.AppendLine($"{TextureTypeName(resource.Dimension)}<{TypeName(resource.ReturnType, 4)}{samples}> {resource.Name} : {register};");
+                break;
+        }
+    }
+
+    private static string TextureTypeName(ResourceDimension dimension) => dimension switch
+    {
+        ResourceDimension.buffer => "Buffer",
+        ResourceDimension.texture1d => "Texture1D",
+        ResourceDimension.texture2d => "Texture2D",
+        ResourceDimension.texture2dms => "Texture2DMS",
+        ResourceDimension.texture3d => "Texture3D",
+        ResourceDimension.texturecube => "TextureCube",
+        ResourceDimension.texture1darray => "Texture1DArray",
+        ResourceDimension.texture2darray => "Texture2DArray",
+        ResourceDimension.texture2dmsarray => "Texture2DMSArray",
+        ResourceDimension.texturecubearray => "TextureCubeArray",
+        _ => throw new NotSupportedException($"resource dimension {dimension}"),
+    };
+
+    private void WriteMain(StringBuilder text)
+    {
+        if ((_globalFlags & EarlyDepthStencil) != 0)
+        {
+            text.AppendLine("[earlydepthstencil]");
+        }
+        var parameters = new List<string>();
+        foreach (SignatureElement input in _inputs)
+        {
+            parameters.Add($"{input.Interpolation}{ElementType(input)} {input.Variable} : {input.Semantic}");
+        }
+        foreach (SignatureElement output in _outputs)
+        {
+            parameters.Add($"out {ElementType(output)} {output.Variable} : {output.Semantic}");
+        }
+        text.AppendLine("void main(");
+        text.AppendLine("    " + string.Join(",\n    ", parameters) + ")");
+        text.AppendLine("{");
+        WriteEntry(text);
+        text.AppendLine($"    {_hooks?.EntryStatement ?? "run();"}");
+        WriteExit(text);
+        text.AppendLine("}");
+    }
+
+    // Copies the stage inputs to the register variables.
+    private void WriteEntry(StringBuilder text)
+    {
+        foreach (int register in InputRegisters())
+        {
+            text.AppendLine($"    v{register} = 0;");
+        }
+        foreach (SignatureElement input in _inputs.Where(e => e.Register >= 0))
+        {
+            string value = input.IsFrontFace ? $"asfloat(msk({input.Variable}))" : input.Format == 3 ? input.Variable : $"asfloat({input.Variable})";
+            text.AppendLine($"    v{input.Register}.{input.ComponentText} = {value};");
+        }
+        WriteHookLines(text, _hooks?.StatementsAfter(HookPosition.Entry));
+        foreach (int register in OutputRegisters())
+        {
+            text.AppendLine($"    o{register} = 0;");
+        }
+        if (_outputs.Any(output => output.Register < 0))
+        {
+            text.AppendLine("    oDepth = 0;");
+        }
+    }
+
+    // Copies the register variables to the stage outputs.
+    private void WriteExit(StringBuilder text)
+    {
+        WriteHookLines(text, _hooks?.StatementsAfter(HookPosition.Exit));
+        foreach (SignatureElement output in _outputs)
+        {
+            string value = output.Register < 0 ? "oDepth" : $"o{output.Register}.{output.ComponentText}";
+            value = output.Register < 0 || output.Format == 1 ? value : output.Format == 2 ? $"asint({value})" : $"asfloat({value})";
+            text.AppendLine($"    {output.Variable} = {value};");
+        }
+    }
+
+    private static void WriteHookLines(StringBuilder text, IEnumerable<string> lines)
     {
         foreach (string line in lines ?? Enumerable.Empty<string>())
         {
-            sb.AppendLine("    " + line);
+            text.AppendLine("    " + line);
         }
     }
 
-    private static string ElementType(Element e)
-    {
-        if (e.SysValue == 9)
-        {
-            return "bool";
-        }
-        string scalar = e.Format == 1 ? "uint" : e.Format == 2 ? "int" : "float";
-        int width = Math.Max(1, e.Width);
-        return width == 1 ? scalar : $"{scalar}{width}";
-    }
-
-    private static string MaskText(int mask)
-    {
-        var sb = new StringBuilder();
-        for (int i = 0; i < 4; i++)
-        {
-            if ((mask >> i & 1) == 1)
-            {
-                sb.Append(Swz[i]);
-            }
-        }
-        return sb.ToString();
-    }
-
-    private static int PopCount(int mask)
-    {
-        int n = 0;
-        for (int i = 0; i < 4; i++)
-        {
-            n += mask >> i & 1;
-        }
-        return n;
-    }
-
-    private static int LowBit(int mask)
-    {
-        for (int i = 0; i < 4; i++)
-        {
-            if ((mask >> i & 1) == 1)
-            {
-                return i;
-            }
-        }
-        return 0;
-    }
+    private static string ElementType(SignatureElement element) =>
+        element.IsFrontFace ? "bool" : TypeName(element.Type, Math.Max(1, element.Width));
 }

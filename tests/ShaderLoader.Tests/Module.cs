@@ -1,4 +1,3 @@
-using VerifyTests;
 using System.Runtime.CompilerServices;
 
 namespace ShaderLoader.Tests;

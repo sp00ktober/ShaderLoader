@@ -41,11 +41,11 @@ void run()
 {
     uint4 r0 = 0;
     uint4 r1 = 0;
-    uint3 s5_1 = asuint(((float4)(sunColor)).xyz);
-    s5_1.x = asuint(float(Color(0)));
-    s5_1.y = asuint(float(Color(1)));
-    s5_1.z = asuint(float(Color(2)));
-    r0.xyz = asuint((asfloat(s5_1)) + (-_Sky.xyz));
+    uint3 s6_1 = asuint(((float4)(sunColor)).xyz);
+    s6_1.x = asuint(float(Color(0)));
+    s6_1.y = asuint(float(Color(1)));
+    s6_1.z = asuint(float(Color(2)));
+    r0.xyz = asuint((asfloat(s6_1)) + (-_Sky.xyz));
     r0.w = asuint(saturate(dot(v0.xyz, ((float4)(sunDir)).xyz)));
     r0.w = asuint(float(Lit((asfloat(r0.w)))));
     r1.x = asuint((asfloat(r0.w)) * (asfloat(r0.w)));
@@ -53,9 +53,9 @@ void run()
     r1.x = asuint((asfloat(r1.x)) * _Use.x);
     r0.xyz = asuint((asfloat(r1.xxx)) * (asfloat(r0.xyz)) + _Sky.xyz);
     r1.x = asuint(dot(v1.xyz, ((float4)(sunDir)).xyz));
-    uint s11_1 = r1.x;
-    s11_1 = asuint(float(Night((asfloat(s11_1)))));
-    r1.x = asuint(saturate((-(asfloat(s11_1))) + 0.1));
+    uint s12_1 = r1.x;
+    s12_1 = asuint(float(Night((asfloat(s12_1)))));
+    r1.x = asuint(saturate((-(asfloat(s12_1))) + 0.1));
     o0.xyz = asuint((asfloat(r0.xyz)) * (asfloat(r0.www)) + (asfloat(r1.xxx)));
     o0.w = asuint((asfloat(r0.w)) + (asfloat(r1.x)));
     return;

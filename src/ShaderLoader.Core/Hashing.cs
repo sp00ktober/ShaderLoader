@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -23,7 +24,7 @@ internal static class Hashing
     {
         var text = new StringBuilder(bytes.Length * 2);
         foreach (byte b in bytes)
-            text.Append(b.ToString("x2"));
+            text.Append(b.ToString("x2", CultureInfo.InvariantCulture));
         return text.ToString();
     }
 }

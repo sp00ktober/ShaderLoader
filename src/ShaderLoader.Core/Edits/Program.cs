@@ -1,5 +1,4 @@
 using ShaderLoader.Decompile;
-using T = ShaderLoader.Decompile.DxbcToHlsl.T;
 
 namespace ShaderLoader.Edits;
 
@@ -11,18 +10,15 @@ public class ProgramInfo
     internal ProgramInfo(string shader, ShaderProgram program)
     {
         Shader = shader;
-        Blob = program.Index;
         PassIndex = program.Pass;
         PassName = program.PassName ?? "";
         LightMode = program.LightMode ?? "";
         Stage = program.Stage == "vs" ? Stage.Vertex : Stage.Pixel;
-        Keywords = program.Keywords ?? new string[0];
+        Keywords = program.Keywords ?? Array.Empty<string>();
     }
 
     public string Shader { get; }
 
-    // The program's entry in the shader's blob.
-    public int Blob { get; }
     public int PassIndex { get; }
     public string PassName { get; }
     public string LightMode { get; }
@@ -36,13 +32,13 @@ public class ProgramInfo
         && keywords.All(k => Keywords.Contains(k, StringComparer.OrdinalIgnoreCase));
 
     // Names the program in an error message.
-    public string Describe => $"shader '{Shader}', pass {PassIndex} '{PassName}' ({LightMode}), {(Stage == Stage.Pixel ? "pixel" : "vertex")}, keywords [{string.Join(" ", Keywords)}]";
+    internal string Description => $"shader '{Shader}', pass {PassIndex} '{PassName}' ({LightMode}), {(Stage == Stage.Pixel ? "pixel" : "vertex")}, keywords [{string.Join(" ", Keywords)}]";
 }
 
 // One program of a game shader as a graph of scalar values: what an edit queries and replaces.
 public sealed class Program : ProgramInfo
 {
-    internal readonly Graph G;
+    internal readonly Graph Graph;
     internal readonly DxbcToHlsl Code;
     internal readonly EditPlan Plan;
     internal readonly ShaderProgram Source;
@@ -51,7 +47,7 @@ public sealed class Program : ProgramInfo
         : base(info.Shader, source)
     {
         Source = source;
-        G = graph;
+        Graph = graph;
         Code = code;
         Plan = plan;
         plan.Owner = this;
@@ -66,15 +62,16 @@ public sealed class Program : ProgramInfo
         }
         catch (NotSupportedException e)
         {
-            throw new EditException($"{info.Describe}: no graph: {e.Message}");
+            throw new EditException($"{info.Description}: no graph: {e.Message}");
         }
         return new Program(info, source.Program, graph, source.Code, plan);
     }
 
     // A copy with the same edits so far, to edit further.
-    internal Program Clone() => new Program(this, Source, G, Code, Plan.Clone());
+    internal Program Clone() => new Program(this, Source, Graph, Code, Plan.Clone());
 
-    internal EditException Fail(string message) => new EditException($"{Describe}: {message}");
+    // The exception to throw for an edit that does not fit: the message says which program it was.
+    public EditException Fail(string message) => new EditException($"{Description}: {message}");
 
     // The HLSL of the program with its edits.
     internal string Write()
@@ -83,133 +80,67 @@ public sealed class Program : ProgramInfo
         return Code.Write(Plan);
     }
 
-    internal Value Wrap(params Node[] nodes) => new Value(this, nodes);
+    internal Value ValueOf(params Node[] nodes) => new Value(this, nodes);
 
-    internal void Scalar(Value v, string what)
+    internal void RequireScalar(Value value, string what)
     {
-        if (v.Count != 1)
+        if (value.Count != 1)
         {
-            throw Fail($"{what} takes one scalar, the value has {v.Count} (index it first)");
+            throw Fail($"{what} takes one scalar, the value has {value.Count} (index it first)");
         }
     }
 
-    // See Value.Again.
-    internal string Again(Node v, Node from, string expr)
-    {
-        var reaches = new Dictionary<Node, bool>();
-        bool Reaches(Node n)
-        {
-            if (!reaches.TryGetValue(n, out bool r))
-            {
-                r = n == from || n.Args.Any(Reaches);
-                reaches[n] = r;
-            }
-            return r;
-        }
-        if (!Reaches(v))
-        {
-            throw Fail($"Again: the value ({Name(v)}) does not depend on the value to replace ({Name(from)})");
-        }
-        string Text(Node n)
-        {
-            if (n == from)
-            {
-                return "(" + expr + ")";
-            }
-            if (!Reaches(n))
-            {
-                if (n.Kind == ValueKind.Constant)
-                {
-                    return ConstantText(n.Bits);
-                }
-                throw Fail($"Again: {Name(n)} is not a constant, only constants may meet the value to replace");
-            }
-            string[] a = n.Args.Select(Text).ToArray();
-            switch (n.Kind)
-            {
-                case ValueKind.Add when a.Length == 2: return $"({a[0]} + {a[1]})";
-                case ValueKind.Mul when a.Length == 2: return $"({a[0]} * {a[1]})";
-                case ValueKind.Div when a.Length == 2: return $"({a[0]} / {a[1]})";
-                case ValueKind.Neg: return $"(-{a[0]})";
-                case ValueKind.Abs: return $"abs({a[0]})";
-                case ValueKind.Saturate: return $"saturate({a[0]})";
-                case ValueKind.Op when n.Type == T.F && a.Length == 2 && (n.Op == "min" || n.Op == "max"): return $"{n.Op}({a[0]}, {a[1]})";
-                default: throw Fail($"Again: {Name(n)} is not float arithmetic of add, mul, div, neg, abs, saturate, min or max");
-            }
-        }
-        return Text(v);
-    }
+    internal bool IsLive(Node node) => !Plan.IsZeroed(node);
 
-    private static string Name(Node n) => $"{n.Kind}{(n.Op.Length > 0 ? " " + n.Op : "")} #{n.Id}";
-
-    // The float with exactly these bits.
-    private static string ConstantText(uint bits)
-    {
-        float f = BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
-        if (float.IsNaN(f) || float.IsInfinity(f))
-        {
-            return $"asfloat(0x{bits:x8}u)";
-        }
-        string t = f.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-        return t.IndexOfAny(new[] { '.', 'E' }) >= 0 ? t : t + ".0";
-    }
-
-    internal bool Live(Node n) => !Plan.IsZeroed(n);
-
-    internal List<Node> Leaf(string name) =>
-        G.Nodes.Where(n => (n.Kind == ValueKind.Input || n.Kind == ValueKind.Interpolant) && n.Name == name && Live(n)).ToList();
+    internal List<Node> LeavesNamed(string name) =>
+        Graph.Nodes.Where(n => (n.Kind == ValueKind.Input || n.Kind == ValueKind.StageInput) && n.Name == name && IsLive(n)).ToList();
 
     // ---- Queries
 
     // Every value of this kind.
-    public Found<Value> Values(ValueKind kind) => new Found<Value>(this, $"Values({kind})", G.Nodes.Where(n => n.Kind == kind && Live(n)).Select(n => Wrap(n)));
+    public Found<Value> Values(ValueKind kind) => new Found<Value>(this, $"Values({kind})", Graph.Nodes.Where(n => n.Kind == kind && IsLive(n)).Select(n => ValueOf(n)));
 
     // The stage input of this semantic (case ignored), all its components: also one the game's code does not read, such
     // as SV_POSITION. Throws when the program has no such input.
-    public Value Interpolant(string semantic)
+    public Value StageInput(string semantic)
     {
         var element = Code.InputOf(semantic);
         if (element == null)
         {
-            throw Fail($"Interpolant(\"{semantic}\"): the program has no such stage input");
+            throw Fail($"StageInput(\"{semantic}\"): the program has no such stage input");
         }
         var nodes = new List<Node>();
-        for (int comp = 0; comp < 4; comp++)
+        for (int component = 0; component < 4; component++)
         {
-            if ((element.Mask >> comp & 1) == 0)
+            if (!element.HasComponent(component))
             {
                 continue;
             }
-            Node n = G.Nodes.FirstOrDefault(x => x.Kind == ValueKind.Interpolant && x.Name == element.Semantic && x.Comp == comp);
-            if (n == null && !G.Unread.TryGetValue((element.Semantic, comp), out n))
+            Node node = Graph.Nodes.FirstOrDefault(x => x.Kind == ValueKind.StageInput && x.Name == element.Semantic && x.Component == component);
+            if (node == null && !Graph.Unread.TryGetValue((element.Semantic, component), out node))
             {
-                n = new Node
-                {
-                    Id = G.Nodes.Count + G.Unread.Count, Kind = ValueKind.Interpolant, Name = element.Semantic, Comp = comp, Inst = -1,
-                    Type = element.SysValue == 9 || element.Format == 1 ? DxbcToHlsl.T.U : element.Format == 2 ? DxbcToHlsl.T.I : DxbcToHlsl.T.F,
-                };
-                n.Homes.Add(new Home { Inst = -1, Kind = 'v', Reg = element.Register, Comp = comp });
-                G.Unread[(element.Semantic, comp)] = n;
+                node = GraphBuilder.StageInputNode(Graph.Nodes.Count + Graph.Unread.Count, element, component);
+                Graph.Unread[(element.Semantic, component)] = node;
             }
-            nodes.Add(n);
+            nodes.Add(node);
         }
-        return Wrap(nodes.ToArray());
+        return ValueOf(nodes.ToArray());
     }
 
     // The number of scalar values of the graph.
-    public int ValueCount => G.Nodes.Count;
+    public int ValueCount => Graph.Nodes.Count;
 
     // Every dot product with input as one side.
     public Found<DotMatch> Dots(string input)
     {
         var found = new List<DotMatch>();
-        foreach (Node d in G.Nodes.Where(n => n.Kind == ValueKind.Dot))
+        foreach (Node dot in Graph.Nodes.Where(n => n.Kind == ValueKind.Dot))
         {
-            Node[] a = d.Args.Take(d.ArgsA).ToArray(), b = d.Args.Skip(d.ArgsA).ToArray();
-            Node[] other = a.All(n => IsInput(n, input)) ? b : b.All(n => IsInput(n, input)) ? a : null;
+            Node[] firstSide = dot.Args.Take(dot.FirstSideCount).ToArray(), secondSide = dot.Args.Skip(dot.FirstSideCount).ToArray();
+            Node[] other = firstSide.All(n => IsInput(n, input)) ? secondSide : secondSide.All(n => IsInput(n, input)) ? firstSide : null;
             if (other != null)
             {
-                found.Add(new DotMatch(this, d, StoredOf(d), other));
+                found.Add(new DotMatch(this, dot, StoredOf(dot), other));
             }
         }
         return new Found<DotMatch>(this, $"Dots(\"{input}\")", found);
@@ -219,85 +150,69 @@ public sealed class Program : ProgramInfo
     public Found<Value> Factors(string input)
     {
         var found = new List<Node>();
-        foreach (Node m in G.Nodes.Where(n => n.Kind == ValueKind.Mul && n.Args.Length == 2))
+        foreach (Node product in Graph.Nodes.Where(n => n.Kind == ValueKind.Mul && n.Args.Length == 2))
         {
             for (int i = 0; i < 2; i++)
             {
-                Node arg = m.Args[i].Kind == ValueKind.Neg ? m.Args[i].Args[0] : m.Args[i];
-                if (IsInput(arg, input) && !found.Contains(m.Args[1 - i]))
+                Node factor = product.Args[i].Kind == ValueKind.Neg ? product.Args[i].Args[0] : product.Args[i];
+                if (IsInput(factor, input) && !found.Contains(product.Args[1 - i]))
                 {
-                    found.Add(m.Args[1 - i]);
+                    found.Add(product.Args[1 - i]);
                 }
             }
         }
-        return new Found<Value>(this, $"Factors(\"{input}\")", found.Select(n => Wrap(n)));
+        return new Found<Value>(this, $"Factors(\"{input}\")", found.Select(n => ValueOf(n)));
     }
 
-    private bool IsInput(Node n, string name) => n.Kind == ValueKind.Input && n.Name == name && Live(n);
+    private bool IsInput(Node node, string name) => node.Kind == ValueKind.Input && node.Name == name && IsLive(node);
 
     // The value an instruction stores of a dot: after its sign and saturation.
     private static Node StoredOf(Node dot)
     {
-        Node n = dot;
-        while (n.Uses.Count == 1 && n.Uses[0].To != null && n.Uses[0].Site.Kind == SiteKind.Stage
-            && (n.Uses[0].To.Kind == ValueKind.Neg || n.Uses[0].To.Kind == ValueKind.Saturate))
+        Node stored = dot;
+        while (stored.Uses.Count == 1 && stored.Uses[0].To != null && stored.Uses[0].Site.Kind == SiteKind.Inner
+            && (stored.Uses[0].To.Kind == ValueKind.Neg || stored.Uses[0].To.Kind == ValueKind.Saturate))
         {
-            n = n.Uses[0].To;
+            stored = stored.Uses[0].To;
         }
-        return n;
+        return stored;
     }
 
     internal IReadOnlyList<string> LeavesOf(IEnumerable<Node> nodes)
     {
-        var names = new SortedSet<string>(StringComparer.Ordinal);
-        var seen = new HashSet<Node>();
-        var stack = new Stack<Node>(nodes);
-        while (stack.Count > 0)
-        {
-            Node n = stack.Pop();
-            if (!seen.Add(n) || !Live(n))
-            {
-                continue;
-            }
-            if (n.Name.Length > 0 && n.Kind != ValueKind.Constant)
-            {
-                names.Add(n.Name);
-            }
-            foreach (Node a in n.Args)
-            {
-                stack.Push(a);
-            }
-        }
-        return names.ToList();
+        var reached = Reachable(nodes, node => IsLive(node) ? node.Args : Array.Empty<Node>());
+        return reached.Where(node => IsLive(node) && node.Name.Length > 0 && node.Kind != ValueKind.Constant)
+            .Select(node => node.Name).Distinct().OrderBy(name => name, StringComparer.Ordinal).ToList();
     }
 
-    internal bool IsInterpolant(Node n) =>
-        n.Kind == ValueKind.Interpolant || (n.Kind == ValueKind.Neg && IsInterpolant(n.Args[0]));
+    internal static bool IsStageInput(Node node) =>
+        node.Kind == ValueKind.StageInput || (node.Kind == ValueKind.Neg && IsStageInput(node.Args[0]));
 
-    private HashSet<Node> Downstream(IEnumerable<Node> from)
+    private static HashSet<Node> Downstream(IEnumerable<Node> from) =>
+        Reachable(from, node => node.Uses.Where(edge => edge.To != null).Select(edge => edge.To));
+
+    // The nodes that can be reached from the start by following next, the start included.
+    private static HashSet<Node> Reachable(IEnumerable<Node> start, Func<Node, IEnumerable<Node>> next)
     {
         var seen = new HashSet<Node>();
-        var stack = new Stack<Node>(from);
-        while (stack.Count > 0)
+        var pending = new Stack<Node>(start);
+        while (pending.Count > 0)
         {
-            Node n = stack.Pop();
-            if (!seen.Add(n))
+            Node node = pending.Pop();
+            if (!seen.Add(node))
             {
                 continue;
             }
-            foreach (Edge e in n.Uses)
+            foreach (Node following in next(node))
             {
-                if (e.To != null)
-                {
-                    stack.Push(e.To);
-                }
+                pending.Push(following);
             }
         }
         return seen;
     }
 
     // Whether every value of to is, or is computed from, a value of from.
-    internal bool Reaches(IEnumerable<Node> from, IEnumerable<Node> to) => to.All(Downstream(from).Contains);
+    internal static bool Reaches(IEnumerable<Node> from, IEnumerable<Node> to) => to.All(Downstream(from).Contains);
 
     // The first values that depend on both sets of values, and how they combine them.
     internal Found<Join> Joins(IEnumerable<Node> a, IEnumerable<Node> b, string query)
@@ -307,15 +222,15 @@ public sealed class Program : ProgramInfo
         var first = both.Where(n => !n.Args.Any(both.Contains)).OrderBy(n => n.Id);
         return new Found<Join>(this, query, first.Select(n => new Join
         {
-            Value = Wrap(n),
-            How = n.Kind == ValueKind.Mul || n.Kind == ValueKind.Div ? JoinKind.Scale : JoinKind.Mix,
+            Value = ValueOf(n),
+            Kind = n.Kind == ValueKind.Mul || n.Kind == ValueKind.Div ? JoinKind.Scale : JoinKind.Mix,
         }));
     }
 
     // All first joins are products or quotients; false when there are none. Throws when some are and some are not.
     internal bool Scales(Found<Join> joins)
     {
-        int scale = joins.Count(j => j.How == JoinKind.Scale);
+        int scale = joins.Count(j => j.Kind == JoinKind.Scale);
         if (scale > 0 && scale < joins.Count)
         {
             throw Fail($"{joins.Query}: {scale} of {joins.Count} joins scale, the others do not");
@@ -326,33 +241,33 @@ public sealed class Program : ProgramInfo
     // ---- Replacements
 
     // Every read of a constant buffer member gives expr.
-    public void Read(string input, string expr) => Plan.ReadMember(input, expr);
+    public void ReplaceInput(string input, string expr) => Plan.ReplaceInput(input, expr);
 
-    // Members read zero and textures sample zero; a name the program lacks is skipped.
+    // Members read zero and textures sample zero; a name the program lacks is skipped; a structured or raw buffer throws.
     public void Zero(params string[] names) => Plan.Zero(names);
 
     // main() runs this statement instead of run().
     public void Entry(string hlsl) => Plan.SetEntry(hlsl);
 
     // Throws unless every path from these inputs to an output or a discard passes a replaced value.
-    public void Covers(params string[] inputs)
+    public void RequireCovered(params string[] inputs)
     {
-        var seeds = inputs.SelectMany(Leaf).Where(n => !Plan.IsReplaced(n)).ToList();
+        var seeds = inputs.SelectMany(LeavesNamed).Where(n => !Plan.IsReplaced(n)).ToList();
         var seen = new HashSet<Node>(seeds);
         var stack = new Stack<Node>(seeds);
         int outputs = 0, discards = 0;
         while (stack.Count > 0)
         {
-            Node n = stack.Pop();
-            foreach (Edge e in n.Uses)
+            Node node = stack.Pop();
+            foreach (Edge edge in node.Uses)
             {
-                if (Plan.IsReplaced(e))
+                if (Plan.IsReplaced(edge))
                 {
                     continue;
                 }
-                if (e.To == null)
+                if (edge.To == null)
                 {
-                    if (e.Sink == SinkKind.Discard)
+                    if (edge.Sink == SinkKind.Discard)
                     {
                         discards++;
                     }
@@ -361,15 +276,15 @@ public sealed class Program : ProgramInfo
                         outputs++;
                     }
                 }
-                else if (!Plan.IsReplaced(e.To) && seen.Add(e.To))
+                else if (!Plan.IsReplaced(edge.To) && seen.Add(edge.To))
                 {
-                    stack.Push(e.To);
+                    stack.Push(edge.To);
                 }
             }
         }
         if (outputs + discards > 0)
         {
-            throw Fail($"Covers({string.Join(", ", inputs.Select(i => "\"" + i + "\""))}): {outputs} output components and {discards} discards still depend on them without a replaced value");
+            throw Fail($"RequireCovered({string.Join(", ", inputs.Select(i => "\"" + i + "\""))}): {outputs} output components and {discards} discards still depend on them without a replaced value");
         }
     }
 }

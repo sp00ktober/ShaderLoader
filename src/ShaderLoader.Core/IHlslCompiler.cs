@@ -3,9 +3,6 @@ namespace ShaderLoader;
 // Turns HLSL into DXBC. HlslCompiler is the real one; tests give their own.
 public interface IHlslCompiler
 {
-    // The file or name it was loaded from, for timings.
-    string Dll { get; }
-
     // What the compiled bytes depend on (the file's path and content): part of the cache key.
     string Identity { get; }
 

@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Reflection;
-
 namespace ShaderLoader.Edits;
 
 // The edits one mod makes to a game shader (or a family of them), as the builder applies them: the mod's own HLSL and
@@ -14,38 +11,38 @@ public sealed class EditSet : IShaderEdits
         public string[] Keywords; // null: an edit of the program itself
     }
 
-    private readonly SetParts _parts = new SetParts();
+    private readonly SetAdditions _additions = new SetAdditions();
     private readonly List<Step> _steps = new List<Step>();
     private readonly List<(string Name, string Value)> _tags = new List<(string, string)>();
 
     public EditSet(string id, params string[] shaders)
     {
-        _parts.Id = id;
+        _additions.Id = id;
         Shaders = shaders;
     }
 
-    public string Id => _parts.Id;
+    public string Id => _additions.Id;
 
     public IReadOnlyList<string> Shaders { get; }
 
     // The mod's functions and statics, placed before the game's code.
     public EditSet Prelude(string hlsl)
     {
-        _parts.Prelude.Add(hlsl);
+        _additions.Prelude.Add(hlsl);
         return this;
     }
 
     // A new input in a constant buffer of the mod's own; count > 0 makes it an array. Not added where the program has it.
     public EditSet Input(string type, string name, int count = 0)
     {
-        _parts.Inputs.Add((type, name, count));
+        _additions.Inputs.Add((type, name, count));
         return this;
     }
 
     // A new texture at a free register, read without a sampler (Load) or with one the program has.
     public EditSet Texture(string type, string name)
     {
-        _parts.Textures.Add((type, name));
+        _additions.Textures.Add((type, name));
         return this;
     }
 
@@ -73,63 +70,66 @@ public sealed class EditSet : IShaderEdits
     }
 
     // What the result of this set depends on, as bytes for a cache key: its data, and for every filter and edit the module
-    // it comes from (its version id changes with every build of the mod) and the plain values its closure holds.
-    public byte[] Fingerprint()
+    // it comes from (its version id changes with every build of the mod) and the values its closure holds, see CacheKey.
+    public byte[] Fingerprint() => Key().Bytes;
+
+    // The key and why it cannot tell two builds of this set apart (a captured value of a type it does not cover, named
+    // by its field), if so. The cache is neither read nor written for such a set.
+    internal CacheKey Key()
     {
-        using (var stream = new MemoryStream())
-        using (var w = new BinaryWriter(stream))
+        using var key = new CacheKey();
+        var writer = key.Writer;
+        writer.Write(Id);
+        writer.Write(Shaders.Count);
+        foreach (string shader in Shaders)
+            writer.Write(shader);
+        writer.Write(_additions.Prelude.Count);
+        foreach (string prelude in _additions.Prelude)
+            writer.Write(prelude);
+        writer.Write(_additions.Inputs.Count);
+        foreach (var (type, name, count) in _additions.Inputs)
         {
-            w.Write(Id);
-            w.Write(Shaders.Count);
-            foreach (string shader in Shaders)
-                w.Write(shader);
-            w.Write(_parts.Prelude.Count);
-            foreach (string prelude in _parts.Prelude)
-                w.Write(prelude);
-            w.Write(_parts.Inputs.Count);
-            foreach (var (type, name, count) in _parts.Inputs)
-            {
-                w.Write(type);
-                w.Write(name);
-                w.Write(count);
-            }
-            w.Write(_parts.Textures.Count);
-            foreach (var (type, name) in _parts.Textures)
-            {
-                w.Write(type);
-                w.Write(name);
-            }
-            w.Write(_tags.Count);
-            foreach (var (name, value) in _tags)
-            {
-                w.Write(name);
-                w.Write(value);
-            }
-            w.Write(_steps.Count);
-            foreach (Step step in _steps)
-            {
-                w.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
-                Write(w, step.Filter);
-                Write(w, step.Edit);
-            }
-            w.Flush();
-            return stream.ToArray();
+            writer.Write(type);
+            writer.Write(name);
+            writer.Write(count);
         }
+        writer.Write(_additions.Textures.Count);
+        foreach (var (type, name) in _additions.Textures)
+        {
+            writer.Write(type);
+            writer.Write(name);
+        }
+        writer.Write(_tags.Count);
+        foreach (var (name, value) in _tags)
+        {
+            writer.Write(name);
+            writer.Write(value);
+        }
+        writer.Write(_steps.Count);
+        foreach (Step step in _steps)
+        {
+            writer.Write(step.Keywords == null ? "edit" : string.Join(" ", step.Keywords));
+            key.WriteDelegate("filter", step.Filter);
+            key.WriteDelegate("edit", step.Edit);
+        }
+        key.Finish();
+        return key;
     }
 
-    private static void Write(BinaryWriter w, Delegate d)
+    // Whatever an edit throws, the caller gets an EditException that names the program (as the dump and the log need).
+    private static void RunEdit(Step step, Program program)
     {
-        var method = d.Method;
-        w.Write(method.Module.ModuleVersionId.ToByteArray());
-        w.Write(method.MetadataToken);
-        for (Type type = d.Target?.GetType(); type != null && type != typeof(object); type = type.BaseType)
+        try
         {
-            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).OrderBy(f => f.Name, StringComparer.Ordinal))
-            {
-                object value = field.GetValue(d.Target);
-                w.Write(field.Name);
-                w.Write(value is string || value is Enum || (value != null && value.GetType().IsPrimitive) ? Convert.ToString(value, CultureInfo.InvariantCulture) : "");
-            }
+            step.Edit(program);
+        }
+        catch (EditException)
+        {
+            throw;
+        }
+        catch (Exception inner)
+        {
+            throw new EditException($"{program.Description}: {inner.Message}", inner);
         }
     }
 
@@ -147,26 +147,26 @@ public sealed class EditSet : IShaderEdits
         var result = new List<EditedProgram>();
         for (int i = 0; i < programs.Count; i++)
         {
-            var edits = _steps.Where(s => s.Keywords == null && s.Filter(infos[i])).ToList();
-            var variants = _steps.Where(s => s.Keywords != null && s.Filter(infos[i])).ToList();
+            var edits = _steps.Where(step => step.Keywords == null && step.Filter(infos[i])).ToList();
+            var variants = _steps.Where(step => step.Keywords != null && step.Filter(infos[i])).ToList();
             if (edits.Count + variants.Count == 0)
             {
                 continue;
             }
-            Program program = Program.Create(infos[i], programs[i], new EditPlan(_parts));
-            foreach (Step s in edits)
+            Program program = Program.Create(infos[i], programs[i], new EditPlan(_additions));
+            foreach (Step step in edits)
             {
-                s.Edit(program);
+                RunEdit(step, program);
             }
             if (edits.Count > 0)
             {
                 result.Add(new EditedProgram(programs[i].Program, program.Write()));
             }
-            foreach (Step s in variants)
+            foreach (Step step in variants)
             {
                 Program clone = program.Clone();
-                s.Edit(clone);
-                result.Add(new EditedProgram(programs[i].Program, clone.Write(), s.Keywords));
+                RunEdit(step, clone);
+                result.Add(new EditedProgram(programs[i].Program, clone.Write(), step.Keywords));
             }
         }
         return result;

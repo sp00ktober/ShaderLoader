@@ -7,7 +7,6 @@ internal sealed class FakeCompiler : IHlslCompiler
 {
     private int _calls;
 
-    public string Dll => "fake";
 
     public string Identity { get; set; } = "fake-1";
 
@@ -31,18 +30,18 @@ internal sealed class FakeCompiler : IHlslCompiler
 // A copy of the study data folder and a cache folder of its own, removed at the end.
 internal sealed class RunFixture : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("run").FullName;
+    private readonly TempFolder _root = new("run");
 
     public RunFixture()
     {
         Directory.CreateDirectory(Data);
         foreach (var file in Directory.GetFiles(Study.Data))
-            System.IO.File.Copy(file, Path.Combine(Data, Path.GetFileName(file)));
+            File.Copy(file, Path.Combine(Data, Path.GetFileName(file)));
     }
 
-    public string Data => Path.Combine(_root, "data");
+    public string Data => _root.File("data");
 
-    public string Cache => Path.Combine(_root, "cache");
+    public string Cache => _root.File("cache");
 
     public string DataFile => Directory.GetFiles(Data, "*.assets").Single();
 
@@ -50,9 +49,9 @@ internal sealed class RunFixture : IDisposable
 
     // A set that tints the pixel programs of these shaders.
     public static EditSet Tint(string id, params string[] shaders) =>
-        new EditSet(id, shaders.Select(Study.Name).ToArray()).Edit(p => p.Is(Stage.Pixel), p => p.Read("_Tint", "float4(1, 0, 0, 1)"));
+        new EditSet(id, shaders.Select(Study.Name).ToArray()).Edit(p => p.Is(Stage.Pixel), p => p.ReplaceInput("_Tint", "float4(1, 0, 0, 1)"));
 
-    public static ShaderBuilder Builder(string data) => new ShaderBuilder(data, System.IO.File.ReadAllBytes(Study.File("shaderloader-template.bundle")));
+    public static ShaderBuilder Builder(string data) => new ShaderBuilder(data, Study.Template);
 
     // Runs the sets to the end and returns the results by shader.
     public Dictionary<string, ShaderResult> Run(IEnumerable<EditSet> sets, FakeCompiler compiler = null, int threads = 2, Func<ShaderBuilder, ShaderBuilder> builder = null)
@@ -62,5 +61,5 @@ internal sealed class RunFixture : IDisposable
         return run.Results().ToDictionary(r => r.Shader);
     }
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => _root.Dispose();
 }

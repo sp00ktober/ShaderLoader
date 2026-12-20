@@ -3,7 +3,7 @@ using ShaderLoader.Edits;
 namespace ShaderLoader;
 
 // The sets mods registered, until the build starts. Shaders.Add of the plugin is this.
-public sealed class EditRegistry
+internal sealed class EditRegistry
 {
     private readonly object _gate = new object();
     private readonly Dictionary<string, EditSet> _byShader = new Dictionary<string, EditSet>();

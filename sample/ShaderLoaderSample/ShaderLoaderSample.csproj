@@ -3,11 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <OutputPath>../../dist/ShaderLoaderSample/</OutputPath>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <DebugType>none</DebugType>
+    <Version>0.1.0</Version>
+    <BepInExPluginGuid>shaderloader.sample</BepInExPluginGuid>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BepInEx.Core" Version="5.4.17" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
     <PackageReference Include="UnityEngine.Modules" Version="2022.3.53" IncludeAssets="compile" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <ProjectReference Include="../../src/ShaderLoader/ShaderLoader.csproj" Private="false" />

@@ -1,49 +1,49 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using VerifyMSTest;
-using static VerifyMSTest.Verifier;
-using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
-using ShaderLoader.Decompile;
 using ShaderLoader.Edits;
 using EditProgram = ShaderLoader.Edits.Program;
+using static ShaderLoader.Tests.TestPrograms;
 
 namespace ShaderLoader.Tests;
 
-// The edit API on programs of our own (Shaders/*.hlsl, compiled once to Dxbc/*.dxbc): what the queries find, what the
+// The edit API on programs of our own (Shaders/*.hlsl, compiled once to Dxbc/*.ms.dxbc): what the queries find, what the
 // replacements print (snapshots), and each error.
 [TestClass]
 [UsesVerify]
 public partial class EditTests
 {
-    private static ParamsBlob Light() => new ParamsBlob().Float("_LightDir", 0, 1, 4).Float("_LightColor", 16, 1, 4).Float("_Other", 32, 1, 4).Float("_Gain", 48);
+    private static TestParameters Light() => new TestParameters().Float("_LightDir", 0, 4).Float("_LightColor", 16, 4).Float("_Other", 32, 4).Float("_Gain", 48);
 
-    private static ParamsBlob Split() => new ParamsBlob().Float("_Scale", 0, 1, 4).Float("_Offset", 16, 1, 4);
+    private static TestParameters Split() => new TestParameters().Float("_Scale", 0, 4).Float("_Offset", 16, 4);
 
-    private static ParamsBlob Branch() => new ParamsBlob().Float("_Mode", 0).Float("_Day", 16, 1, 4).Float("_Night", 32, 1, 4);
+    private static TestParameters Suns() => new TestParameters().Float("_SunDir", 0, 4).Float("_SunColor", 16, 4).Float("_Sky", 32, 4).Float("_Use", 48);
 
-    private static ParamsBlob Mixed() => new ParamsBlob().Float("_K", 0, 1, 4);
-
-    private static ParamsBlob Shared() => new ParamsBlob().Float("_K", 0, 1, 4);
-
-    private static ParamsBlob Suns() => new ParamsBlob().Float("_SunDir", 0, 1, 4).Float("_SunColor", 16, 1, 4).Float("_Sky", 32, 1, 4).Float("_Use", 48);
-
-    private static SourceProgram Source(string name, ParamsBlob blob, string[] keywords = null)
+    private static SourceProgram Source(string name, TestParameters blob, string[] keywords = null)
     {
-        byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".dxbc"));
+        byte[] dxbc = Dxbc(name);
         var program = new ShaderProgram
         {
-            Index = 3, Pass = 1, PassName = "FORWARD", LightMode = "ForwardBase", Stage = "ps", Dxbc = dxbc,
+            Index = 3,
+            Pass = 1,
+            PassName = "FORWARD",
+            LightMode = "ForwardBase",
+            Stage = "ps",
+            Dxbc = dxbc,
             Keywords = keywords ?? new[] { "DIRECTIONAL" },
         };
-        return new SourceProgram(program, new DxbcToHlsl(new DirectXCompiledShader(new MemoryStream(dxbc)), blob.Build()), "Test/Shader");
+        return new SourceProgram(program, Decompiler(name, blob), "Test/Shader");
     }
+
+    // The pixel program's dot product of the light direction with a stage input, and the negated one.
+    private static DotMatch LitDot(EditProgram p) => p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsStageInput);
+
+    private static DotMatch NegatedDot(EditProgram p) => p.Dots("_LightDir").Single(d => d.Sign < 0);
 
     private static EditSet Set() => new EditSet("test.mod", "Test/Shader");
 
     // The HLSL of the one program with the edit applied.
-    private static string Edited(string name, ParamsBlob blob, Action<EditProgram> edit) =>
+    private static string Edited(string name, TestParameters blob, Action<EditProgram> edit) =>
         Set().Edit(p => true, edit).Apply(new[] { Source(name, blob) }).Single().Hlsl;
 
-    private static EditException Throws(string name, ParamsBlob blob, Action<EditProgram> edit) =>
+    private static EditException Throws(string name, TestParameters blob, Action<EditProgram> edit) =>
         Assert.ThrowsExactly<EditException>(() => Edited(name, blob, edit));
 
     private static Task Snapshot(string hlsl) => Verify(hlsl, "txt");
@@ -65,15 +65,15 @@ public partial class EditTests
         Edited("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir").Exactly(3);
-            Assert.AreEqual(2, dots.Count(d => d.Other.IsInterpolant));
+            Assert.AreEqual(2, dots.Count(d => d.Other.IsStageInput));
             Assert.AreEqual(1, dots.Count(d => d.Sign < 0));
             Assert.AreEqual(0, p.Dots("_Gain").Count);
             var negated = dots.Single(d => d.Sign < 0);
             CollectionAssert.AreEqual(new[] { "TEXCOORD1" }, negated.Other.Leaves.ToArray());
             Assert.AreEqual(3, negated.Other.Count);
-            var fixedDot = dots.Single(d => !d.Other.IsInterpolant);
+            var fixedDot = dots.Single(d => !d.Other.IsStageInput);
             CollectionAssert.AreEqual(new[] { "_Other" }, fixedDot.Other.Leaves.ToArray());
-            CollectionAssert.AreEqual(new[] { "TEXCOORD0", "_LightDir" }, dots.Single(d => d.Sign > 0 && d.Other.IsInterpolant).Result.Leaves.ToArray());
+            CollectionAssert.AreEqual(new[] { "TEXCOORD0", "_LightDir" }, dots.Single(d => d.Sign > 0 && d.Other.IsStageInput).Result.Leaves.ToArray());
         });
     }
 
@@ -93,17 +93,17 @@ public partial class EditTests
     {
         Edited("Light", Light(), p =>
         {
-            var lit = p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsInterpolant).Result;
+            var lit = LitDot(p).Result;
             var joins = lit.Joins("_LightColor").Exactly(3);
-            Assert.IsTrue(joins.All(j => j.How == JoinKind.Scale));
+            Assert.IsTrue(joins.All(j => j.Kind == JoinKind.Scale));
             Assert.IsTrue(lit.Meets("_LightColor"));
             Assert.IsTrue(lit.Scales("_LightColor"));
             // It is summed with the dot of _Other at the end: they meet there, as a sum.
             Assert.IsTrue(lit.Meets("_Other"));
             Assert.IsFalse(lit.Scales("_Other"));
-            Assert.AreEqual(JoinKind.Mix, lit.Joins("_Other").First().How);
+            Assert.AreEqual(JoinKind.Mix, lit.Joins("_Other")[0].Kind);
             Assert.IsFalse(lit.Meets("_NoSuch"));
-            var constant = p.Dots("_LightDir").Single(d => !d.Other.IsInterpolant).Result;
+            var constant = p.Dots("_LightDir").Single(d => !d.Other.IsStageInput).Result;
             Assert.IsTrue(constant.Meets("_LightColor"));
             Assert.IsFalse(constant.Scales("_LightColor"));
             Assert.IsTrue(lit.Joins(constant).Count > 0);
@@ -115,7 +115,7 @@ public partial class EditTests
     {
         Edited("Light", Light(), p =>
         {
-            var lit = p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsInterpolant).Result;
+            var lit = LitDot(p).Result;
             var uses = lit.Uses.Exactly(3);
             Assert.IsTrue(uses.All(u => u.Meets("_LightColor")));
             Assert.IsTrue(uses.All(u => u.Scales("_LightColor")));
@@ -124,9 +124,9 @@ public partial class EditTests
     }
 
     [TestMethod]
-    public void ScalesThrowsWhenMixed()
+    public void ScalesThrowsWhenShared()
     {
-        var e = Throws("Mixed", Mixed(), p => p.Values(ValueKind.Interpolant).First().Scales("_K"));
+        var e = Throws("Mixed", Shared(), p => p.Values(ValueKind.StageInput)[0].Scales("_K"));
         StringAssert.Contains(e.Message, "scale");
         StringAssert.Contains(e.Message, "Test/Shader");
     }
@@ -142,15 +142,15 @@ public partial class EditTests
             Assert.AreEqual(ValueKind.Mul, x.Kind);
             var chain = x.Chain();
             Assert.AreEqual(ValueKind.Mul, chain.Kind);
-            Assert.AreEqual(0, x.Chain(constants: true).Uses.Count(u => u.Sink == SinkKind.None) - 2);
+            Assert.AreEqual(2, x.Chain(throughConstantsOnly: true).Uses.Count(u => u.Sink == SinkKind.None));
         });
-        Edited("Mixed", Mixed(), p =>
+        Edited("Mixed", Shared(), p =>
         {
-            var k = p.Values(ValueKind.Input).First();
+            var k = p.Values(ValueKind.Input)[0];
             var product = k.Uses.One().User;
             Assert.AreEqual(ValueKind.Mul, product.Kind);
             // Through constants only: the product goes straight to the output.
-            Assert.AreEqual(1, product.Chain(constants: true).Uses.Count);
+            Assert.AreEqual(1, product.Chain(throughConstantsOnly: true).Uses.Count);
             Assert.AreEqual(SinkKind.Output, product.Chain().Uses.One().Sink);
         });
     }
@@ -170,11 +170,11 @@ public partial class EditTests
 
     [TestMethod]
     public Task ReplaceDot() => Snapshot(Edited("Light", Light(), p =>
-        p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsInterpolant).Replace("{0} * 0.5")));
+        LitDot(p).Replace("{0} * 0.5")));
 
     [TestMethod]
     public Task ReplaceNegatedDot() => Snapshot(Edited("Light", Light(), p =>
-        p.Dots("_LightDir").Single(d => d.Sign < 0).Replace("{0} + 1.0")));
+        NegatedDot(p).Replace("{0} + 1.0")));
 
     [TestMethod]
     public Task ReplaceUseOfAValueUsedTwice() => Snapshot(Edited("Split", Split(), p =>
@@ -189,8 +189,8 @@ public partial class EditTests
     private static string Second(EditProgram p, string expr, string from = "TEXCOORD0")
     {
         var m = p.Values(ValueKind.Op).Where(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" })).Single(v => v.Uses.Count == 2);
-        string again = m.Again(p.Interpolant(from), expr);
-        m.Replace(m.Uses.Skip(1), again, p.Interpolant("TEXCOORD1"));
+        string again = m.Again(p.StageInput(from), expr);
+        m.Replace(m.Uses.Skip(1), again, p.StageInput("TEXCOORD1"));
         return again;
     }
 
@@ -208,14 +208,14 @@ public partial class EditTests
     [TestMethod]
     public void AgainRefusesWhatIsNotArithmetic()
     {
-        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Op).Single(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" }) && v.Uses.Count == 1).Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Op).Single(v => v.Leaves.SequenceEqual(new[] { "TEXCOORD0" }) && v.Uses.Count == 1).Again(p.StageInput("TEXCOORD0"), "1.0"));
         StringAssert.Contains(e.Message, "Again");
     }
 
     [TestMethod]
     public void AgainRefusesAnInputOperand()
     {
-        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Saturate).Single().Again(p.Interpolant("TEXCOORD0"), "1.0"));
+        var e = Throws("Shared", Shared(), p => p.Values(ValueKind.Saturate).Single().Again(p.StageInput("TEXCOORD0"), "1.0"));
         StringAssert.Contains(e.Message, "not a constant");
     }
 
@@ -245,7 +245,7 @@ public partial class EditTests
     [TestMethod]
     public Task ReplaceOperandRead() => Snapshot(Edited("Light", Light(), p =>
     {
-        var negated = p.Dots("_LightDir").Single(d => d.Sign < 0);
+        var negated = NegatedDot(p);
         negated.Other[1].Replace("{0} * 3.0");
     }));
 
@@ -253,35 +253,33 @@ public partial class EditTests
     public Task ReplaceWithArgs() => Snapshot(Edited("Light", Light(), p =>
     {
         var dots = p.Dots("_LightDir");
-        var lit = dots.Single(d => d.Sign > 0 && d.Other.IsInterpolant);
-        var other = dots.Single(d => !d.Other.IsInterpolant);
+        var lit = dots.Single(d => d.Sign > 0 && d.Other.IsStageInput);
+        var other = dots.Single(d => !d.Other.IsStageInput);
         other.Replace("{0} * {1}", lit.Result);
     }));
 
-    private static ParamsBlob Tint() => new ParamsBlob().Float("_Tint", 0, 1, 4);
-
     [TestMethod]
-    public void Interpolant()
+    public void StageInput()
     {
         Edited("Position", Tint(), p =>
         {
-            var pos = p.Interpolant("sv_position");
+            var pos = p.StageInput("sv_position");
             Assert.AreEqual(4, pos.Count);
-            Assert.IsTrue(pos.IsInterpolant);
+            Assert.IsTrue(pos.IsStageInput);
             Assert.AreEqual("SV_POSITION", pos.Leaves.Single().ToUpperInvariant());
             // The read component is the graph's own value, the others are made.
             Assert.IsTrue(pos[0].Uses.Count > 0);
             Assert.AreEqual(0, pos[1].Uses.Count);
-            Assert.AreEqual(3, p.Interpolant("TEXCOORD0").Count);
+            Assert.AreEqual(3, p.StageInput("TEXCOORD0").Count);
         });
-        Edited("NoPosition", Tint(), p => Assert.AreEqual(4, p.Interpolant("SV_POSITION").Count));
-        StringAssert.Contains(Throws("Position", Tint(), p => p.Interpolant("COLOR0")).Message, "COLOR0");
+        Edited("NoPosition", Tint(), p => Assert.AreEqual(4, p.StageInput("SV_POSITION").Count));
+        StringAssert.Contains(Throws("Position", Tint(), p => p.StageInput("COLOR0")).Message, "COLOR0");
     }
 
     [TestMethod]
-    public Task ReplaceWithAnUnreadInterpolant() => Snapshot(Edited("NoPosition", Tint(), p =>
+    public Task ReplaceWithAnUnreadStageInput() => Snapshot(Edited("NoPosition", Tint(), p =>
     {
-        var pos = p.Interpolant("SV_POSITION");
+        var pos = p.StageInput("SV_POSITION");
         p.Values(ValueKind.Mul).Where(v => v.Leaves.Contains("_Tint"))[0]
             .Replace("{0} + {1} * 0.001 + {2} * 0.002", pos[0], pos[1]);
     }));
@@ -289,7 +287,7 @@ public partial class EditTests
     [TestMethod]
     public Task ReplaceUseAtAnOutput() => Snapshot(Edited("Light", Light(), p =>
     {
-        var add = p.Values(ValueKind.Add).Last();
+        var add = p.Values(ValueKind.Add)[^1];
         add.Replace(add.Uses.Where(u => u.Sink == SinkKind.Output).Take(1), "{0} * 2.0");
     }));
 
@@ -300,7 +298,7 @@ public partial class EditTests
     [TestMethod]
     public Task ReadAndZero() => Snapshot(Edited("Light", Light(), p =>
     {
-        p.Read("_Gain", "3.0");
+        p.ReplaceInput("_Gain", "3.0");
         p.Zero("_Other", "_NotThere");
     }));
 
@@ -310,7 +308,7 @@ public partial class EditTests
     {
         string hlsl = Edited("Light", Light(), p =>
         {
-            p.Read("_Gain", "-1");
+            p.ReplaceInput("_Gain", "-1");
             p.Values(ValueKind.Constant).Single(v => v.IsFloat).Replace("3");
         });
         StringAssert.Contains(hlsl, "((float)(-1))");
@@ -318,11 +316,11 @@ public partial class EditTests
     }
 
     [TestMethod]
-    public Task ZeroATexture() => Snapshot(Edited("Texture", new ParamsBlob().Float("_Tint", 0, 1, 4).Float("_Bias", 16, 1, 4).Texture("_MainTex", 0, 0),
+    public Task ZeroATexture() => Snapshot(Edited("Texture", TintedTexture(),
         p => p.Zero("_MainTex")));
 
     [TestMethod]
-    public Task ReplaceATextureRead() => Snapshot(Edited("Texture", new ParamsBlob().Float("_Tint", 0, 1, 4).Float("_Bias", 16, 1, 4).Texture("_MainTex", 0, 0),
+    public Task ReplaceATextureRead() => Snapshot(Edited("Texture", TintedTexture(),
         p => p.Values(ValueKind.Texture)[2].Replace("1.0 - {0}")));
 
     [TestMethod]
@@ -335,8 +333,8 @@ public partial class EditTests
             .Texture("Texture2D<float4>", "_Shadow")
             .Edit(p => true, p =>
             {
-                p.Read("_LightDir", "_My_Dirs[1]");
-                p.Values(ValueKind.Saturate).First().Replace("Scaled({0})");
+                p.ReplaceInput("_LightDir", "_My_Dirs[1]");
+                p.Values(ValueKind.Saturate)[0].Replace("Scaled({0})");
                 p.Entry("weight = 2.0; run();");
             });
         return Snapshot(set.Apply(new[] { Source("Light", Light()) }).Single().Hlsl);
@@ -347,7 +345,7 @@ public partial class EditTests
     {
         var set = Set()
             .Edit(p => true, p => p.Zero("_Other"))
-            .Variant(p => p.Is(Stage.Pixel, "FORWARDBASE", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => p.Read("_Gain", "0.25"));
+            .Variant(p => p.Is(Stage.Pixel, "FORWARDBASE", "DIRECTIONAL"), new[] { "SHADOWS_SCREEN" }, p => p.ReplaceInput("_Gain", "0.25"));
         var result = set.Apply(new[] { Source("Light", Light()) }).ToList();
         Assert.AreEqual(2, result.Count);
         Assert.AreEqual(0, result[0].AddedKeywords.Length);
@@ -402,56 +400,56 @@ void Suns() {
             var amount = p.Factors("_Use").One();
             var colors = p.Values(ValueKind.Input).Where(v => v.Leaves.Contains("_SunColor")).OrderBy(v => v.Order).ToList();
             Assert.AreEqual(3, colors.Count);
-            p.Read("_SunDir", "sunDir");
-            p.Read("_SunColor", "sunColor");
+            p.ReplaceInput("_SunDir", "sunDir");
+            p.ReplaceInput("_SunColor", "sunColor");
             lit.Replace("Lit({0})");
             amount.Replace("Amount({0})");
             for (int i = 0; i < 3; i++)
                 colors[i].Replace(colors[i].Uses.Exactly(1).ToList(), $"Color({i})");
             up.Replace(up.Uses.ToList(), "Night({0})");
             p.Entry("Suns();");
-            p.Covers("_SunDir", "_SunColor");
+            p.RequireCovered("_SunDir", "_SunColor");
         });
         return Snapshot(set.Apply(new[] { Source("Suns", Suns()) }).Single().Hlsl);
     }
 
-    // ---- Covers
+    // ---- RequireCovered
 
     [TestMethod]
-    public void CoversNeedsEveryPathReplaced()
+    public void RequireCoveredNeedsEveryPathReplaced()
     {
-        var e = Throws("Light", Light(), p => p.Covers("_LightDir"));
-        StringAssert.Contains(e.Message, "Covers(\"_LightDir\")");
+        var e = Throws("Light", Light(), p => p.RequireCovered("_LightDir"));
+        StringAssert.Contains(e.Message, "RequireCovered(\"_LightDir\")");
         Edited("Light", Light(), p =>
         {
             foreach (var d in p.Dots("_LightDir"))
             {
                 d.Replace("{0}");
             }
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
         Throws("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir");
             dots[0].Replace("{0}");
             dots[1].Replace("{0}");
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
     }
 
     [TestMethod]
-    public void CoversCountsAReplacedUse()
+    public void RequireCoveredCountsAReplacedUse()
     {
         Edited("Light", Light(), p =>
         {
-            var lit = p.Dots("_LightDir").Single(d => d.Sign > 0 && d.Other.IsInterpolant).Result;
-            var others = p.Dots("_LightDir").Where(d => !(d.Sign > 0 && d.Other.IsInterpolant));
+            var lit = LitDot(p).Result;
+            var others = p.Dots("_LightDir").Where(d => !(d.Sign > 0 && d.Other.IsStageInput));
             foreach (var d in others)
             {
                 d.Replace("{0}");
             }
             lit.Replace(lit.Uses, "{0}");
-            p.Covers("_LightDir");
+            p.RequireCovered("_LightDir");
         });
     }
 
@@ -486,12 +484,13 @@ void Suns() {
     [TestMethod]
     public void ReplacingTwiceThrows()
     {
-        Throws("Light", Light(), p =>
+        var e = Throws("Light", Light(), p =>
         {
             var d = p.Dots("_LightDir")[0];
             d.Replace("{0}");
             d.Replace("{0}");
         });
+        StringAssert.Contains(e.Message, "is replaced twice");
     }
 
     [TestMethod]
@@ -499,7 +498,7 @@ void Suns() {
     {
         var e = Throws("Branch", Branch(), p =>
         {
-            var inside = p.Values(ValueKind.Add).First();
+            var inside = p.Values(ValueKind.Add)[0];
             p.Values(ValueKind.Select).Where(v => v.IsFloat)[0].Replace("{0} + {1}", inside);
         });
         StringAssert.Contains(e.Message, "not computed before");
@@ -508,13 +507,14 @@ void Suns() {
     [TestMethod]
     public void ArgComputedLaterIsNotAvailable()
     {
-        Throws("Light", Light(), p =>
+        var e = Throws("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir");
             var first = dots.OrderBy(d => d.Result.Order).First();
             var last = dots.OrderBy(d => d.Result.Order).Last();
             first.Replace("{0} + {1}", last.Result);
         });
+        StringAssert.Contains(e.Message, "is not computed before the place");
     }
 
     [TestMethod]
@@ -531,24 +531,26 @@ void Suns() {
     [TestMethod]
     public void MoreSlotsThanArgsThrows()
     {
-        Throws("Light", Light(), p => p.Dots("_LightDir")[0].Replace("{0} + {2}"));
+        var e = Throws("Light", Light(), p => p.Dots("_LightDir")[0].Replace("{0} + {2}"));
+        StringAssert.Contains(e.Message, "uses {2} but has 0 args");
     }
 
     [TestMethod]
     public void ReadOfAMissingInputThrows()
     {
-        var e = Throws("Light", Light(), p => p.Read("_Nope", "1.0"));
+        var e = Throws("Light", Light(), p => p.ReplaceInput("_Nope", "1.0"));
         StringAssert.Contains(e.Message, "_Nope");
     }
 
     [TestMethod]
     public void UseAtAJoinCannotBeReplacedAlone()
     {
-        Throws("Branch", Branch(), p =>
+        var e = Throws("Branch", Branch(), p =>
         {
-            var add = p.Values(ValueKind.Add).First();
+            var add = p.Values(ValueKind.Add)[0];
             add.Replace(add.Uses, "{0}");
         });
+        StringAssert.Contains(e.Message, "at a join of if/else branches");
     }
 
     [TestMethod]
@@ -563,7 +565,7 @@ void Suns() {
     public void LoopThrows()
     {
         var e = Assert.ThrowsExactly<EditException>(() =>
-            Set().Edit(p => true, p => { }).Apply(new[] { Source("Loop", new ParamsBlob().Float("_Count", 0, 1, 4).Float("_V", 16, 1, 4)) }));
+            Set().Edit(p => true, p => { }).Apply(new[] { Source("Loop", new TestParameters().Float("_Count", 0, 4).Float("_V", 16, 4)) }));
         StringAssert.Contains(e.Message, "loop");
         StringAssert.Contains(e.Message, "Test/Shader");
     }

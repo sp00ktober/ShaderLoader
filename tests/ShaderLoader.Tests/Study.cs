@@ -1,6 +1,5 @@
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ShaderLoader.Edits;
 
 namespace ShaderLoader.Tests;
@@ -9,72 +8,60 @@ namespace ShaderLoader.Tests;
 // as a data file in a folder.
 internal static class Study
 {
-    private static readonly Lazy<string> DataDir = new(() =>
+    private static readonly Lazy<TempFolder> DataDir = new(() =>
     {
-        var dir = Directory.CreateTempSubdirectory("study");
-        var manager = new AssetsManager();
-        var bundle = manager.LoadBundleFile(File("study.bundle"), true);
-        var info = bundle.file.BlockAndDirInfo.DirectoryInfos[0];
-        bundle.file.DataReader.Position = info.Offset;
-        System.IO.File.WriteAllBytes(Path.Combine(dir.FullName, "study.assets"), bundle.file.DataReader.ReadBytes((int)info.DecompressedSize));
-        manager.UnloadAll(true);
-        return dir.FullName;
+        var folder = new TempFolder("study");
+        ExtractAssets(File.ReadAllBytes(PathOf("study.bundle")), folder.File("study.assets"));
+        return folder;
     });
 
     // The folder with the study shaders as a data file.
-    public static string Data => DataDir.Value;
+    public static string Data => DataDir.Value.Path;
 
-    public static string File(string name) => Path.Combine(AppContext.BaseDirectory, name);
+    public static string PathOf(string name) => Path.Combine(AppContext.BaseDirectory, name);
 
-    public static byte[] Dxbc(string name) => System.IO.File.ReadAllBytes(File(name + ".dxbc"));
+    public static byte[] Dxbc(string name) => File.ReadAllBytes(PathOf(name + ".dxbc"));
 
-    public static ShaderBuilder Builder() => new(DataDir.Value, System.IO.File.ReadAllBytes(File("shaderloader-template.bundle")));
+    // The template bundle every builder is made from.
+    public static byte[] Template => File.ReadAllBytes(PathOf("shaderloader-template.bundle"));
+
+    public static ShaderBuilder Builder() => new(Data, Template);
 
     public static void Cleanup()
     {
         if (DataDir.IsValueCreated)
-            Directory.Delete(DataDir.Value, true);
+            DataDir.Value.Dispose();
     }
+
+    // The assets file inside a bundle, written to path as a data file.
+    public static void ExtractAssets(byte[] bundle, string path)
+    {
+        var manager = new AssetsManager();
+        var loaded = manager.LoadBundleFile(new MemoryStream(bundle), "bundle", true);
+        var info = loaded.file.BlockAndDirInfo.DirectoryInfos[0];
+        loaded.file.DataReader.Position = info.Offset;
+        File.WriteAllBytes(path, loaded.file.DataReader.ReadBytes((int)info.DecompressedSize));
+        manager.UnloadAll(true);
+    }
+
+    // The ForwardAdd DIRECTIONAL programs of a stage (of both with none given).
+    public static IEnumerable<SourceProgram> AddPassPrograms(IReadOnlyList<SourceProgram> programs, string stage = null) =>
+        programs.Where(p => p.Program.LightMode == "FORWARDADD" && p.Program.Keywords.SequenceEqual(new[] { "DIRECTIONAL" }) && (stage == null || p.Program.Stage == stage));
 
     public static string Name(string shader) => "ShaderLoader/Study/" + shader;
 
-    // The shader of a bundle, as Unity wrote it.
-    public static AssetTypeValueField Read(byte[] bundle, string shader)
+    // The shaders of a bundle by their short names, as Unity wrote them.
+    public static Dictionary<string, AssetTypeValueField> ShadersOf(byte[] bundle)
     {
         var manager = new AssetsManager();
-        var b = manager.LoadBundleFile(new MemoryStream(bundle), "bundle", true);
-        var file = manager.LoadAssetsFileFromBundle(b, 0, false);
-        foreach (var info in file.file.GetAssetsOfType(AssetClassID.Shader))
-        {
-            var field = manager.GetBaseField(file, info);
-            if (field["m_ParsedForm"]["m_Name"].AsString == Name(shader))
-                return field;
-        }
-        throw new KeyNotFoundException(shader);
+        var loaded = manager.LoadBundleFile(new MemoryStream(bundle), "bundle", true);
+        var file = manager.LoadAssetsFileFromBundle(loaded, 0, false);
+        return file.file.GetAssetsOfType(AssetClassID.Shader).Select(info => manager.GetBaseField(file, info))
+            .ToDictionary(field => field["m_ParsedForm"]["m_Name"].AsString.Substring(Name("").Length));
     }
 
-    // Unity's own build of a study shader.
-    public static AssetTypeValueField Unity(string shader)
-    {
-        var manager = new AssetsManager();
-        var bundle = manager.LoadBundleFile(File("study.bundle"), true);
-        var file = manager.LoadAssetsFileFromBundle(bundle, 0, false);
-        foreach (var info in file.file.GetAssetsOfType(AssetClassID.Shader))
-        {
-            var field = manager.GetBaseField(file, info);
-            if (field["m_ParsedForm"]["m_Name"].AsString == Name(shader))
-                return field;
-        }
-        throw new KeyNotFoundException(shader);
-    }
-
-    public static IEnumerable<string> Shaders()
-    {
-        var manager = new AssetsManager();
-        var bundle = manager.LoadBundleFile(File("study.bundle"), true);
-        var file = manager.LoadAssetsFileFromBundle(bundle, 0, false);
-        return file.file.GetAssetsOfType(AssetClassID.Shader).Select(i => manager.GetBaseField(file, i)["m_ParsedForm"]["m_Name"].AsString.Substring(Name("").Length)).ToList();
-    }
+    // Unity's own build of the study shaders, read anew at each access.
+    public static Dictionary<string, AssetTypeValueField> Unity => ShadersOf(File.ReadAllBytes(PathOf("study.bundle")));
 
     public static ShaderProgram Program(AssetTypeValueField shader, string stage, string lightMode = "", params string[] keywords) =>
         new ShaderBlob(shader).Programs().Single(p => p.Stage == stage && p.LightMode.Equals(lightMode, StringComparison.OrdinalIgnoreCase)
