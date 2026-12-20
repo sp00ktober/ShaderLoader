@@ -138,26 +138,26 @@ public static class Equivalence
                 case ValueKind.Dot:
                 {
                     s = new Sum();
-                    for (int i = 0; i < n.ArgsA; i++)
+                    for (int i = 0; i < n.FirstSideCount; i++)
                     {
-                        s = Add(s, Multiply(a[i], a[n.ArgsA + i]));
+                        s = Add(s, Multiply(a[i], a[n.FirstSideCount + i]));
                     }
                     break;
                 }
                 default:
-                    if (n.Kind == ValueKind.Op && n.Op == "rcp")
+                    if (n.Kind == ValueKind.Op && n.Operation == "rcp")
                     {
                         s = Atom(Sequence(new[] { Text("rcp"), Of(a[0]) }));
                         break;
                     }
                     // Anything else is an atom of its own kind and what it is computed from.
-                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Op)), Mix(Text(n.Name), (ulong)(n.Comp + 1)));
+                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Operation)), Mix(Text(n.Name), (ulong)(n.Component + 1)));
                     if (n.Kind == ValueKind.Constant)
                     {
                         h = Mix(h, n.Bits);
                     }
                     var parts = a.Select(Of).ToList();
-                    if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Op))
+                    if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Operation))
                     {
                         parts.Sort();
                     }
@@ -176,7 +176,7 @@ public static class Equivalence
         foreach (Node n in g.Nodes)
         {
             var args = n.Args.Select(a => hash[a]).ToList();
-            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Op)), Mix(Text(n.Name), (ulong)(n.Comp + 1)));
+            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Operation)), Mix(Text(n.Name), (ulong)(n.Component + 1)));
             if (n.Kind == ValueKind.Constant)
             {
                 h = Mix(h, n.Bits);
@@ -184,13 +184,13 @@ public static class Equivalence
             if (n.Kind == ValueKind.Dot)
             {
                 // The two sides are symmetric; each side keeps its order.
-                ulong a = Sequence(args.Take(n.ArgsA)), b = Sequence(args.Skip(n.ArgsA));
+                ulong a = Sequence(args.Take(n.FirstSideCount)), b = Sequence(args.Skip(n.FirstSideCount));
                 h = Mix(h, Math.Min(a, b));
                 h = Mix(h, Math.Max(a, b));
             }
             else
             {
-                if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Op))
+                if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Operation))
                 {
                     args.Sort();
                 }

@@ -73,7 +73,7 @@ internal static class Evaluator
                     continue;
                 case ValueKind.Input:
                 case ValueKind.Interpolant:
-                    value[n] = Input(n.Name, n.Comp == -1 && a.Length > 0 ? (int)a[0].AsBits : n.Comp, seed);
+                    value[n] = Input(n.Name, n.Component == -1 && a.Length > 0 ? (int)a[0].AsBits : n.Component, seed);
                     continue;
                 case ValueKind.Add:
                     value[n] = Val.Float(a[0].AsFloat + a[1].AsFloat);
@@ -96,9 +96,9 @@ internal static class Evaluator
                 case ValueKind.Dot:
                 {
                     double sum = 0;
-                    for (int i = 0; i < n.ArgsA; i++)
+                    for (int i = 0; i < n.FirstSideCount; i++)
                     {
-                        sum += a[i].AsFloat * a[n.ArgsA + i].AsFloat;
+                        sum += a[i].AsFloat * a[n.FirstSideCount + i].AsFloat;
                     }
                     value[n] = Val.Float(sum);
                     continue;
@@ -107,7 +107,7 @@ internal static class Evaluator
                     value[n] = a[0].AsBits != 0 ? a[1] : a[2];
                     continue;
                 case ValueKind.Texture:
-                    value[n] = Val.Float(Smooth(n.Name, n.Comp, n.Op, n.Args.Select((x, i) => n.In[i].Required == ScalarType.Float ? a[i].AsFloat : (int)a[i].AsBits)));
+                    value[n] = Val.Float(Smooth(n.Name, n.Component, n.Operation, n.Args.Select((x, i) => n.Operands[i].Required == ScalarType.Float ? a[i].AsFloat : (int)a[i].AsBits)));
                     continue;
             }
             Val? r = Op(n, a);
@@ -143,7 +143,7 @@ internal static class Evaluator
     {
         double f0 = a.Length > 0 ? a[0].AsFloat : 0, f1 = a.Length > 1 ? a[1].AsFloat : 0;
         uint u0 = a.Length > 0 ? a[0].AsBits : 0, u1 = a.Length > 1 ? a[1].AsBits : 0, u2 = a.Length > 2 ? a[2].AsBits : 0, u3 = a.Length > 3 ? a[3].AsBits : 0;
-        switch (n.Op)
+        switch (n.Operation)
         {
             case "min": return Val.Float(Math.Min(f0, f1));
             case "max": return Val.Float(Math.Max(f0, f1));
@@ -218,9 +218,9 @@ internal static class Evaluator
             case "ld_structured":
             case "ld_raw":
             case "icb":
-                return Val.Float(Smooth(n.Name + n.Op, 0, n.Op, a.Select(x => (double)(int)x.AsBits)));
+                return Val.Float(Smooth(n.Name + n.Operation, 0, n.Operation, a.Select(x => (double)(int)x.AsBits)));
             case "xload": return a[1 + (int)Math.Min(u0, (uint)(a.Length - 2))];
-            case "xstore": return u2 == n.Comp ? a[1] : a[0];
+            case "xstore": return u2 == n.Component ? a[1] : a[0];
         }
         return null;
     }

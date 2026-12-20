@@ -14,38 +14,38 @@ public sealed class EditSet : IShaderEdits
         public string[] Keywords; // null: an edit of the program itself
     }
 
-    private readonly SetParts _parts = new SetParts();
+    private readonly SetAdditions _additions = new SetAdditions();
     private readonly List<Step> _steps = new List<Step>();
     private readonly List<(string Name, string Value)> _tags = new List<(string, string)>();
 
     public EditSet(string id, params string[] shaders)
     {
-        _parts.Id = id;
+        _additions.Id = id;
         Shaders = shaders;
     }
 
-    public string Id => _parts.Id;
+    public string Id => _additions.Id;
 
     public IReadOnlyList<string> Shaders { get; }
 
     // The mod's functions and statics, placed before the game's code.
     public EditSet Prelude(string hlsl)
     {
-        _parts.Prelude.Add(hlsl);
+        _additions.Prelude.Add(hlsl);
         return this;
     }
 
     // A new input in a constant buffer of the mod's own; count > 0 makes it an array. Not added where the program has it.
     public EditSet Input(string type, string name, int count = 0)
     {
-        _parts.Inputs.Add((type, name, count));
+        _additions.Inputs.Add((type, name, count));
         return this;
     }
 
     // A new texture at a free register, read without a sampler (Load) or with one the program has.
     public EditSet Texture(string type, string name)
     {
-        _parts.Textures.Add((type, name));
+        _additions.Textures.Add((type, name));
         return this;
     }
 
@@ -83,18 +83,18 @@ public sealed class EditSet : IShaderEdits
             w.Write(Shaders.Count);
             foreach (string shader in Shaders)
                 w.Write(shader);
-            w.Write(_parts.Prelude.Count);
-            foreach (string prelude in _parts.Prelude)
+            w.Write(_additions.Prelude.Count);
+            foreach (string prelude in _additions.Prelude)
                 w.Write(prelude);
-            w.Write(_parts.Inputs.Count);
-            foreach (var (type, name, count) in _parts.Inputs)
+            w.Write(_additions.Inputs.Count);
+            foreach (var (type, name, count) in _additions.Inputs)
             {
                 w.Write(type);
                 w.Write(name);
                 w.Write(count);
             }
-            w.Write(_parts.Textures.Count);
-            foreach (var (type, name) in _parts.Textures)
+            w.Write(_additions.Textures.Count);
+            foreach (var (type, name) in _additions.Textures)
             {
                 w.Write(type);
                 w.Write(name);
@@ -153,7 +153,7 @@ public sealed class EditSet : IShaderEdits
             {
                 continue;
             }
-            Program program = Program.Create(infos[i], programs[i], new EditPlan(_parts));
+            Program program = Program.Create(infos[i], programs[i], new EditPlan(_additions));
             foreach (Step s in edits)
             {
                 s.Edit(program);

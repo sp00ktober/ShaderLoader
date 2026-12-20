@@ -1,18 +1,11 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ShaderLoader.Decompile;
 using static ShaderLoader.Decompile.HlslText;
+using static ShaderLoader.Decompile.ScalarType;
 
 namespace ShaderLoader.Edits;
-
-// What an edit set adds to every program it changes: the mod's functions and its own inputs.
-internal sealed class SetParts
-{
-    public string Id = "";
-    public readonly List<string> Prelude = new List<string>();
-    public readonly List<(string Type, string Name, int Count)> Inputs = new List<(string, string, int)>();
-    public readonly List<(string Type, string Name)> Textures = new List<(string, string)>();
-}
 
 // The edits of one program, and what the printer asks of them (IWriteHooks). Replacements are checked when made, so the
 // edit that is wrong throws; Seal turns them into the tables the printer reads.
@@ -23,88 +16,88 @@ internal sealed class SetParts
 // computed, since registers are reused.
 internal sealed class EditPlan : IWriteHooks
 {
-    private sealed class Repl
+    // An expression with its arguments: the values {1}, {2} ... stand for, each one scalar or a vector.
+    private sealed class Replacement
     {
-        public string Expr;
-        public Node[][] Args;
+        public string Expression;
+        public Node[][] Arguments;
     }
 
-    private struct Place
-    {
-        public (int, int, int, int) Key;
-        public int Inst;
-        public Region Region;
-    }
+    // Where a replacement goes. Claimed is the read or inner site it takes: no other replacement may take it.
+    private record struct Place(int InstructionIndex, Region Region, Site? Claimed = null);
 
-    private readonly SetParts _set;
-    private readonly Dictionary<Node, Repl> _all = new Dictionary<Node, Repl>();
-    private readonly Dictionary<Edge, Repl> _uses = new Dictionary<Edge, Repl>();
-    private readonly Dictionary<string, string> _members = new Dictionary<string, string>();
-    private readonly HashSet<string> _zero = new HashSet<string>();
-    private readonly HashSet<(int, int, int, int)> _claimed = new HashSet<(int, int, int, int)>();
-    private readonly HashSet<Node> _copies = new HashSet<Node>();
-    private string _entry;
+    private static readonly Regex Placeholder = new Regex(@"\{(\d+)\}");
 
-    // Tables for the printer.
-    private readonly Dictionary<(int Inst, int Op, int Position), Repl[]> _reads = new Dictionary<(int, int, int), Repl[]>();
-    private readonly HashSet<(int Inst, int Op, int Slot)> _touchedOperands = new HashSet<(int, int, int)>();
-    private readonly Dictionary<(int Inst, int Comp, InnerRole Role), (Node Node, Repl Repl)> _stages = new Dictionary<(int, int, InnerRole), (Node, Repl)>();
-    private readonly Dictionary<int, List<string>> _after = new Dictionary<int, List<string>>();
+    private readonly SetAdditions _additions;
+    private readonly Dictionary<Node, Replacement> _replacedValues = new Dictionary<Node, Replacement>();
+    private readonly Dictionary<Edge, Replacement> _replacedUses = new Dictionary<Edge, Replacement>();
+    private readonly Dictionary<string, string> _inputExpressions = new Dictionary<string, string>();
+    private readonly HashSet<string> _zeroed = new HashSet<string>();
+    private readonly HashSet<Site> _claimed = new HashSet<Site>();
+    private readonly HashSet<Node> _copiedArguments = new HashSet<Node>();
+    private string _entryStatement;
+
+    // Tables for the printer, made by Seal.
+    private readonly Dictionary<Site, Replacement> _reads = new Dictionary<Site, Replacement>();
+    private readonly HashSet<(int InstructionIndex, int OperandIndex)> _editedOperands = new HashSet<(int, int)>();
+    private readonly HashSet<(int InstructionIndex, int OperandIndex, ReadStep Step)> _editedSteps = new HashSet<(int, int, ReadStep)>();
+    private readonly Dictionary<Site, (Node Node, Replacement Replacement)> _innerReplacements = new Dictionary<Site, (Node, Replacement)>();
+    private readonly Dictionary<int, List<string>> _statementsAfter = new Dictionary<int, List<string>>();
 
     public Program Owner;
 
-    public EditPlan(SetParts set)
+    public EditPlan(SetAdditions additions)
     {
-        _set = set;
+        _additions = additions;
     }
 
     public EditPlan Clone()
     {
-        var c = new EditPlan(_set) { _entry = _entry };
-        foreach (var kv in _all) c._all[kv.Key] = kv.Value;
-        foreach (var kv in _uses) c._uses[kv.Key] = kv.Value;
-        foreach (var kv in _members) c._members[kv.Key] = kv.Value;
-        c._zero.UnionWith(_zero);
-        c._claimed.UnionWith(_claimed);
-        c._copies.UnionWith(_copies);
-        return c;
+        var clone = new EditPlan(_additions) { _entryStatement = _entryStatement };
+        foreach (var pair in _replacedValues) clone._replacedValues.Add(pair.Key, pair.Value);
+        foreach (var pair in _replacedUses) clone._replacedUses.Add(pair.Key, pair.Value);
+        foreach (var pair in _inputExpressions) clone._inputExpressions.Add(pair.Key, pair.Value);
+        clone._zeroed.UnionWith(_zeroed);
+        clone._claimed.UnionWith(_claimed);
+        clone._copiedArguments.UnionWith(_copiedArguments);
+        return clone;
     }
 
-    public bool IsReplaced(Node n) => _all.ContainsKey(n);
+    public bool IsReplaced(Node node) => _replacedValues.ContainsKey(node);
 
-    public bool IsReplaced(Edge e) => _uses.ContainsKey(e);
+    public bool IsReplaced(Edge edge) => _replacedUses.ContainsKey(edge);
 
-    public bool IsZeroed(Node n) => (n.Kind == ValueKind.Input || n.Kind == ValueKind.Texture) && _zero.Contains(n.Name);
+    public bool IsZeroed(Node node) => (node.Kind == ValueKind.Input || node.Kind == ValueKind.Texture) && _zeroed.Contains(node.Name);
 
     // ---- Edits
 
-    public void ReadMember(string name, string expr)
+    public void ReplaceInput(string name, string expression)
     {
         if (!Owner.Code.HasMember(name))
         {
             throw Owner.Fail($"Read(\"{name}\"): the program has no such input");
         }
-        _members[name] = expr;
+        _inputExpressions[name] = expression;
     }
 
-    public void Zero(IEnumerable<string> names) => _zero.UnionWith(names);
+    public void Zero(IEnumerable<string> names) => _zeroed.UnionWith(names);
 
-    public void SetEntry(string hlsl) => _entry = hlsl;
+    public void SetEntry(string statement) => _entryStatement = statement;
 
-    public void ReplaceAll(Node n, string expr, Value[] args)
+    public void ReplaceAll(Node node, string expression, Value[] arguments)
     {
-        RequireFloat(n);
-        if (_all.ContainsKey(n))
+        RequireFloat(node);
+        if (_replacedValues.ContainsKey(node))
         {
-            throw Owner.Fail($"the {n.Kind} value is replaced twice");
+            throw Owner.Fail($"the {node.Kind} value is replaced twice");
         }
-        Place place = PlaceOf(n);
-        var repl = new Repl { Expr = expr, Args = Check(args, place) };
+        Place place = PlaceOf(node);
+        var replacement = new Replacement { Expression = expression, Arguments = CheckedArguments(arguments, place) };
         Claim(place);
-        _all[n] = repl;
+        _replacedValues[node] = replacement;
     }
 
-    public void ReplaceUses(List<Use> uses, string expr, Value[] args)
+    public void ReplaceUses(List<Use> uses, string expression, Value[] arguments)
     {
         if (uses.Count == 0)
         {
@@ -112,117 +105,112 @@ internal sealed class EditPlan : IWriteHooks
         }
         foreach (Use use in uses)
         {
-            Edge e = use.E;
-            RequireFloat(e.From);
-            if (_uses.ContainsKey(e))
+            Edge edge = use.Edge;
+            RequireFloat(edge.From);
+            if (_replacedUses.ContainsKey(edge))
             {
                 throw Owner.Fail("a use is replaced twice");
             }
-            Place place = PlaceOf(e);
-            var repl = new Repl { Expr = expr, Args = Check(args, place) };
+            Place place = PlaceOf(edge);
+            var replacement = new Replacement { Expression = expression, Arguments = CheckedArguments(arguments, place) };
             Claim(place);
-            _uses[e] = repl;
+            _replacedUses[edge] = replacement;
         }
     }
 
-    private void RequireFloat(Node n)
+    private void RequireFloat(Node node)
     {
-        if (!n.Float)
+        if (!node.IsFloat)
         {
-            throw Owner.Fail($"Replace: the value is not a float ({n.Kind}{(n.Type == null ? "" : " of " + n.Type)}): integers and masks stay the game's");
+            throw Owner.Fail($"Replace: the value is not a float ({node.Kind}{(node.Type == null ? "" : " of " + node.Type)}): integers and masks stay the game's");
         }
     }
 
     private void Claim(Place place)
     {
-        if (!_claimed.Add(place.Key))
+        if (place.Claimed is Site site && !_claimed.Add(site))
         {
             throw Owner.Fail("a place in the code is replaced twice");
         }
     }
 
-    private Place PlaceOf(Node n)
+    private Place PlaceOf(Node node)
     {
-        if (n.Homes.Count > 0)
+        if (node.Homes.Count > 0)
         {
-            Home h = n.Homes[0];
-            return new Place { Key = (0, n.Id, 0, 0), Inst = h.Inst, Region = h.Region };
+            return new Place(node.Homes[0].InstructionIndex, node.Homes[0].Region);
         }
-        if (n.Staged)
+        if (node.IsInner)
         {
-            return new Place { Key = (1, n.Inst, n.StageComp, (int)n.Role), Inst = n.Inst, Region = n.Region };
+            return new Place(node.InstructionIndex, node.Region, Site.Inner(node.InstructionIndex, node.InnerComponent, node.InnerRole));
         }
-        if (n.HasRead)
+        if (node.HasRead)
         {
-            return ReadPlace(n.ReadSite, n.Region);
+            return new Place(node.ReadSite.InstructionIndex, node.Region, node.ReadSite);
         }
-        throw Owner.Fail($"Replace: the {n.Kind} value is not stored anywhere, so there is no place to replace it");
+        throw Owner.Fail($"Replace: the {node.Kind} value is not stored anywhere, so there is no place to replace it");
     }
 
-    private Place PlaceOf(Edge e)
+    private Place PlaceOf(Edge edge)
     {
-        if (e.Site.Shared)
+        if (edge.Site.Shared)
         {
             throw Owner.Fail("Replace: the use shares its read with other values; replace the value instead");
         }
-        switch (e.Site.Kind)
+        switch (edge.Site.Kind)
         {
             case SiteKind.Read:
-                return ReadPlace(e.Site, e.Region);
-            case SiteKind.Stage:
-                return new Place { Key = (1, e.Site.Inst, e.Site.Comp, (int)e.Site.Role), Inst = e.Site.Inst, Region = e.Region };
+            case SiteKind.Inner:
+                return new Place(edge.Site.InstructionIndex, edge.Region, edge.Site);
             case SiteKind.Exit:
-                return new Place { Key = (3, Owner.G.Sinks.IndexOf(e), 0, 0), Inst = int.MaxValue, Region = null };
+                return new Place(int.MaxValue, null);
             default:
                 throw Owner.Fail("Replace: a use at a join of if/else branches or in an index can't be replaced alone; replace the value instead");
         }
     }
 
-    private static Place ReadPlace(Site s, Region region) =>
-        new Place { Key = (2, s.Inst, s.Op, s.Comp * 4 + s.Slot), Inst = s.Inst, Region = region };
-
-    // The vectors of the args, each checked to be available at the place.
-    private Node[][] Check(Value[] args, Place place)
+    // The vectors of the arguments, each checked to be available at the place.
+    private Node[][] CheckedArguments(Value[] arguments, Place place)
     {
-        var result = new Node[args.Length][];
-        for (int i = 0; i < args.Length; i++)
+        var vectors = new Node[arguments.Length][];
+        for (int i = 0; i < arguments.Length; i++)
         {
-            result[i] = args[i].Nodes;
-            foreach (Node a in args[i].Nodes)
+            vectors[i] = arguments[i].Nodes;
+            foreach (Node node in arguments[i].Nodes)
             {
-                CheckArg(a, place, i + 1);
+                CheckArgument(node, place, i + 1);
             }
         }
-        foreach (Node[] vec in result)
+        foreach (Node[] vector in vectors)
         {
-            _copies.UnionWith(vec.Where(a => a.Kind != ValueKind.Constant));
+            _copiedArguments.UnionWith(vector.Where(node => node.Kind != ValueKind.Constant));
         }
-        return result;
+        return vectors;
     }
 
-    private void CheckArg(Node a, Place place, int index)
+    private void CheckArgument(Node argument, Place place, int number)
     {
-        if (a.Kind == ValueKind.Constant)
+        if (argument.Kind == ValueKind.Constant)
         {
             return;
         }
-        if (a.Global)
+        if (argument.IsAvailableEverywhere)
         {
-            bool usable = a.Kind == ValueKind.Input ? a.Args.Length == 0 && a.Source.Op != null : a.Homes.Count > 0;
+            bool usable = argument.Kind == ValueKind.Input ? argument.Args.Length == 0 && argument.Source.Operand != null : argument.Homes.Count > 0;
             if (!usable)
             {
-                throw Owner.Fail($"Replace: argument {{{index}}} (a {a.Kind}) can't be read at the start of the program");
+                throw Owner.Fail($"Replace: argument {{{number}}} (a {argument.Kind}) can't be read at the start of the program");
             }
             return;
         }
-        if (a.Homes.Count == 0)
+        if (argument.Homes.Count == 0)
         {
-            throw Owner.Fail($"Replace: argument {{{index}}} (a {a.Kind}) lives inside an instruction and has no register to copy");
+            throw Owner.Fail($"Replace: argument {{{number}}} (a {argument.Kind}) lives inside an instruction and has no register to copy");
         }
-        Home h = a.Homes[0];
-        if (h.Inst >= place.Inst || !(h.Region == null || h.Region.Encloses(place.Region)))
+        Home home = argument.Homes[0];
+        if (home.InstructionIndex >= place.InstructionIndex || !(home.Region == null || home.Region.Encloses(place.Region)))
         {
-            throw Owner.Fail($"Replace: argument {{{index}}} (a {a.Kind}) is not computed before the place on every path");
+            throw Owner.Fail($"Replace: argument {{{number}}} (a {argument.Kind}) is not computed before the place on every path");
         }
     }
 
@@ -232,213 +220,216 @@ internal sealed class EditPlan : IWriteHooks
     public void Seal()
     {
         _reads.Clear();
-        _touchedOperands.Clear();
-        _stages.Clear();
-        _after.Clear();
-        var writes = new SortedDictionary<int, List<(Node, Repl)>>();
+        _editedOperands.Clear();
+        _editedSteps.Clear();
+        _innerReplacements.Clear();
+        _statementsAfter.Clear();
+        PutReplacements();
+        PutWriteBacks();
+        PutArgumentCopies();
+        PutExits();
+    }
+
+    // The replacements that happen inside an instruction: at a read of an operand or of an inner value.
+    private void PutReplacements()
+    {
+        foreach (var pair in _replacedValues.OrderBy(pair => pair.Key.Id).Where(pair => pair.Key.Homes.Count == 0))
+        {
+            Node node = pair.Key;
+            PutAtSite(node, pair.Value, node.IsInner ? Site.Inner(node.InstructionIndex, node.InnerComponent, node.InnerRole) : node.ReadSite);
+        }
+        foreach (var pair in _replacedUses.Where(pair => pair.Key.Site.Kind != SiteKind.Exit))
+        {
+            PutAtSite(pair.Key.From, pair.Value, pair.Key.Site);
+        }
+    }
+
+    private void PutAtSite(Node node, Replacement replacement, Site site)
+    {
+        if (site.Kind == SiteKind.Read)
+        {
+            _reads[site] = replacement;
+            _editedOperands.Add((site.InstructionIndex, site.OperandIndex));
+            _editedSteps.Add((site.InstructionIndex, site.OperandIndex, site.ReadStep));
+        }
+        else
+        {
+            _innerReplacements[site] = (node, replacement);
+        }
+    }
+
+    // A replaced value is assigned back to its registers right after its instruction.
+    private void PutWriteBacks()
+    {
+        foreach (var pair in _replacedValues.OrderBy(pair => pair.Key.Id).Where(pair => pair.Key.Homes.Count > 0))
+        {
+            Node node = pair.Key;
+            int instructionIndex = node.Homes[0].InstructionIndex;
+            foreach (var group in node.Homes.Where(home => home.InstructionIndex == instructionIndex).GroupBy(home => (home.Place.File, home.Place.Register, home.Place.ArrayIndex)))
+            {
+                RegisterComponent first = group.Select(home => home.Place).OrderBy(place => place.Component).First();
+                int[] components = group.Select(home => home.Place.Component).OrderBy(component => component).ToArray();
+                ScalarType storedType = StoredType(first.File);
+                string expression = ExpressionText(pair.Value, Cast(RegisterText(first, new[] { first.Component }), storedType, Float));
+                AddStatement(instructionIndex, $"{RegisterText(first, components)} = {Cast(expression, Float, storedType)};");
+            }
+        }
+    }
+
+    // Each argument is copied to a variable where it is computed, since registers are reused.
+    private void PutArgumentCopies()
+    {
+        foreach (Node node in _copiedArguments.Where(node => !node.IsAvailableEverywhere).OrderBy(node => node.Id))
+        {
+            RegisterComponent place = node.Homes[0].Place;
+            AddStatement(node.Homes[0].InstructionIndex, $"a{node.Id} = {Cast(RegisterText(place, new[] { place.Component }), StoredType(place.File), TypeOrFloat(node))};");
+        }
+    }
+
+    // Replaced stage outputs are assigned after run().
+    private void PutExits()
+    {
         var exits = new List<string>();
-        void AtSite(Node n, Repl r, Site s)
+        foreach (var pair in _replacedUses.Where(pair => pair.Key.Site.Kind == SiteKind.Exit))
         {
-            if (s.Kind == SiteKind.Read)
-            {
-                if (!_reads.TryGetValue((s.Inst, s.Op, s.Comp), out Repl[] slots))
-                {
-                    _reads[(s.Inst, s.Op, s.Comp)] = slots = new Repl[3];
-                }
-                slots[s.Slot] = r;
-                _touchedOperands.Add((s.Inst, s.Op, -1));
-                _touchedOperands.Add((s.Inst, s.Op, s.Slot));
-            }
-            else
-            {
-                _stages[(s.Inst, s.Comp, s.Role)] = (n, r);
-            }
-        }
-        foreach (var kv in _all.OrderBy(k => k.Key.Id))
-        {
-            Node n = kv.Key;
-            if (n.Homes.Count > 0)
-            {
-                if (!writes.TryGetValue(n.Homes[0].Inst, out var list))
-                {
-                    writes[n.Homes[0].Inst] = list = new List<(Node, Repl)>();
-                }
-                list.Add((n, kv.Value));
-            }
-            else
-            {
-                AtSite(n, kv.Value, n.Staged ? Site.Stage(n.Inst, n.StageComp, n.Role) : n.ReadSite);
-            }
-        }
-        foreach (var kv in _uses)
-        {
-            if (kv.Key.Site.Kind == SiteKind.Exit)
-            {
-                Home o = kv.Key.Out;
-                string lhs = o.Kind == 'd' ? "oDepth" : $"o{o.Reg}.{ComponentNames[o.Comp]}";
-                string expr = Expand(kv.Value, Cast(lhs, o.Kind == 'd' ? ScalarType.Float : ScalarType.UInt, ScalarType.Float));
-                exits.Add($"{lhs} = {Cast(expr, ScalarType.Float, o.Kind == 'd' ? ScalarType.Float : ScalarType.UInt)};");
-            }
-            else
-            {
-                AtSite(kv.Key.From, kv.Value, kv.Key.Site);
-            }
-        }
-        foreach (var kv in writes)
-        {
-            foreach (var (n, r) in kv.Value)
-            {
-                foreach (var group in n.Homes.Where(h => h.Inst == kv.Key).GroupBy(h => (h.Kind, h.Reg, h.Elem)))
-                {
-                    Home first = group.OrderBy(h => h.Comp).First();
-                    ScalarType storage = Storage(first);
-                    string expr = Expand(r, Cast(Lhs(first, new[] { first.Comp }), storage, ScalarType.Float));
-                    Add(kv.Key, $"{Lhs(first, group.Select(h => h.Comp).OrderBy(c => c).ToArray())} = {Cast(expr, ScalarType.Float, storage)};");
-                }
-            }
-        }
-        foreach (Node n in _copies.Where(n => !n.Global).OrderBy(n => n.Id))
-        {
-            Home h = n.Homes[0];
-            Add(h.Inst, $"a{n.Id} = {Cast(Lhs(h, new[] { h.Comp }), Storage(h), VarType(n))};");
+            RegisterComponent output = pair.Key.OutputRegister.Place;
+            ScalarType storedType = StoredType(output.File);
+            string text = RegisterText(output, new[] { output.Component });
+            string expression = ExpressionText(pair.Value, Cast(text, storedType, Float));
+            exits.Add($"{text} = {Cast(expression, Float, storedType)};");
         }
         if (exits.Count > 0)
         {
-            _after[HookPosition.Exit] = exits;
+            _statementsAfter[HookPosition.Exit] = exits;
         }
     }
 
-    private void Add(int pos, string line)
+    private void AddStatement(int instructionIndex, string statement)
     {
-        if (!_after.TryGetValue(pos, out var list))
+        if (!_statementsAfter.TryGetValue(instructionIndex, out var statements))
         {
-            _after[pos] = list = new List<string>();
+            _statementsAfter[instructionIndex] = statements = new List<string>();
         }
-        list.Add(line);
+        statements.Add(statement);
     }
 
-    private static ScalarType Storage(Home h) => h.Kind == 'v' || h.Kind == 'd' ? ScalarType.Float : ScalarType.UInt;
+    // Registers hold bits, except the depth output and the stage inputs.
+    private static ScalarType StoredType(RegisterFile file) => file == RegisterFile.StageInput || file == RegisterFile.Depth ? Float : UInt;
 
-    private static ScalarType VarType(Node n) => n.Type ?? ScalarType.Float;
+    private static ScalarType TypeOrFloat(Node node) => node.Type ?? Float;
 
-    private static string Lhs(Home h, int[] comps)
+    private static string RegisterText(RegisterComponent place, int[] components)
     {
-        string swz = string.Concat(comps.Select(c => ComponentNames[c]));
-        switch (h.Kind)
+        string swizzle = Swizzle(components);
+        switch (place.File)
         {
-            case 'd':
+            case RegisterFile.Depth:
                 return "oDepth";
-            case 'x':
-                return $"x{h.Reg}[{h.Elem}].{swz}";
+            case RegisterFile.IndexableTemp:
+                return $"x{place.Register}[{place.ArrayIndex}].{swizzle}";
             default:
-                return $"{h.Kind}{h.Reg}.{swz}";
+                return $"{(place.File == RegisterFile.Output ? 'o' : place.File == RegisterFile.StageInput ? 'v' : 'r')}{place.Register}.{swizzle}";
         }
     }
 
     // ---- Text
 
-    private static readonly Regex Slot = new Regex(@"\{(\d+)\}");
-
-    // The expression as a float, with {0} the game's text and {n} the n-th arg.
-    private string Expand(Repl r, string game)
+    // The expression as a float, with {0} the game's text and {n} the n-th argument.
+    private string ExpressionText(Replacement replacement, string game)
     {
-        string text = Slot.Replace(r.Expr, m =>
+        string text = Placeholder.Replace(replacement.Expression, match =>
         {
-            int i = int.Parse(m.Groups[1].Value);
-            if (i == 0)
+            int number = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (number == 0)
             {
                 return Paren(game);
             }
-            if (i > r.Args.Length)
+            if (number > replacement.Arguments.Length)
             {
-                throw Owner.Fail($"Replace: the expression uses {{{i}}} but has {r.Args.Length} args");
+                throw Owner.Fail($"Replace: the expression uses {{{number}}} but has {replacement.Arguments.Length} args");
             }
-            return ArgText(r.Args[i - 1]);
+            return ArgumentText(replacement.Arguments[number - 1]);
         });
         return $"float({text})";
     }
 
-    private string ArgText(Node[] vec)
+    private static string ArgumentText(Node[] vector)
     {
-        var parts = vec.Select(a => a.Kind == ValueKind.Constant ? Literal(a.Bits, ScalarType.Float) : $"a{a.Id}").ToList();
-        if (parts.Count == 1)
-        {
-            return parts[0];
-        }
-        return $"{TypeName(vec[0].Type ?? ScalarType.Float, parts.Count)}({string.Join(", ", parts)})";
+        var parts = vector.Select(node => node.Kind == ValueKind.Constant ? Literal(node.Bits, Float) : $"a{node.Id}").ToList();
+        return parts.Count == 1 ? parts[0] : $"{TypeName(vector[0].Type ?? Float, parts.Count)}({string.Join(", ", parts)})";
     }
 
     // ---- IWriteHooks
 
     public string Header(DxbcToHlsl code)
     {
-        var sb = new StringBuilder();
-        var inputs = _set.Inputs.Where(i => !code.HasMember(i.Name)).ToList();
+        var text = new StringBuilder();
+        var inputs = _additions.Inputs.Where(input => !code.HasMember(input.Name)).ToList();
         if (inputs.Count > 0)
         {
-            sb.AppendLine($"cbuffer SL_{Identifier(_set.Id)} : register(b{code.FreeCBuffer()})");
-            sb.AppendLine("{");
+            text.AppendLine($"cbuffer SL_{Identifier(_additions.Id)} : register(b{code.FreeCBuffer()})");
+            text.AppendLine("{");
             foreach (var (type, name, count) in inputs)
             {
-                sb.AppendLine($"    {type} {name}{(count > 0 ? $"[{count}]" : "")};");
+                text.AppendLine($"    {type} {name}{(count > 0 ? $"[{count}]" : "")};");
             }
-            sb.AppendLine("};");
+            text.AppendLine("};");
         }
-        var taken = new List<int>();
-        foreach (var (type, name) in _set.Textures.Where(t => !code.HasResource(t.Name)))
+        var takenSlots = new List<int>();
+        foreach (var (type, name) in _additions.Textures.Where(texture => !code.HasResource(texture.Name)))
         {
-            int slot = code.FreeTexture(taken);
-            taken.Add(slot);
-            sb.AppendLine($"{type} {name} : register(t{slot});");
+            int slot = code.FreeTexture(takenSlots);
+            takenSlots.Add(slot);
+            text.AppendLine($"{type} {name} : register(t{slot});");
         }
-        foreach (string p in _set.Prelude)
+        foreach (string prelude in _additions.Prelude)
         {
-            sb.AppendLine(p);
+            text.AppendLine(prelude);
         }
-        return sb.ToString().TrimEnd('\r', '\n');
+        return text.ToString().TrimEnd('\r', '\n');
     }
 
-    public string EntryStatement => _entry;
+    public string EntryStatement => _entryStatement;
 
-    public string InputExpression(string name) => _members.TryGetValue(name, out string expr) ? expr : null;
+    public string InputExpression(string name) => _inputExpressions.TryGetValue(name, out string expression) ? expression : null;
 
-    public bool IsZeroed(string name) => _zero.Contains(name);
+    public bool IsZeroed(string name) => _zeroed.Contains(name);
 
-    public bool EditsOperand(int inst, int operand) => _touchedOperands.Contains((inst, operand, -1));
+    public bool EditsOperand(int instructionIndex, int operandIndex) => _editedOperands.Contains((instructionIndex, operandIndex));
 
-    public bool EditsOperand(int inst, int operand, ReadStep step) => _touchedOperands.Contains((inst, operand, (int)step));
+    public bool EditsOperand(int instructionIndex, int operandIndex, ReadStep step) => _editedSteps.Contains((instructionIndex, operandIndex, step));
 
-    public string EditedRead(int inst, int operand, int position, ReadStep step, string game) =>
-        _reads.TryGetValue((inst, operand, position), out Repl[] slots) && slots[(int)step] != null ? Expand(slots[(int)step], game) : null;
+    public string EditedRead(int instructionIndex, int operandIndex, int position, ReadStep step, string game) =>
+        _reads.TryGetValue(Site.Read(instructionIndex, operandIndex, position, step), out Replacement replacement) ? ExpressionText(replacement, game) : null;
 
-    public bool EditsInner(int inst, int comp, InnerRole role) => _stages.ContainsKey((inst, comp, role));
+    public bool EditsInner(int instructionIndex, int component, InnerRole role) => _innerReplacements.ContainsKey(Site.Inner(instructionIndex, component, role));
 
-    public string EditedInner(int inst, int comp, InnerRole role, string game)
+    public string EditedInner(int instructionIndex, int component, InnerRole role, string game)
     {
-        var s = _stages[(inst, comp, role)];
+        var (node, replacement) = _innerReplacements[Site.Inner(instructionIndex, component, role)];
         // The game's text of a negated dot is the negation of the unsigned dot the edit sees.
-        if (role == InnerRole.Dot && s.Node.Sign < 0)
+        if (role == InnerRole.Dot && node.Sign < 0)
         {
-            return $"-{Paren(Expand(s.Repl, $"-{Paren(game)}"))}";
+            return $"-{Paren(ExpressionText(replacement, $"-{Paren(game)}"))}";
         }
-        return Expand(s.Repl, game);
+        return ExpressionText(replacement, game);
     }
 
-    public IEnumerable<string> StatementsAfter(int pos) => _after.TryGetValue(pos, out var lines) ? lines : null;
+    public IEnumerable<string> StatementsAfter(int instructionIndex) => _statementsAfter.TryGetValue(instructionIndex, out var statements) ? statements : null;
 
     public IEnumerable<string> Locals(DxbcToHlsl code)
     {
-        foreach (Node n in _copies.OrderBy(n => n.Id))
+        foreach (Node node in _copiedArguments.OrderBy(node => node.Id))
         {
-            string type = TypeName(VarType(n), 1);
-            if (!n.Global)
+            string type = TypeName(TypeOrFloat(node), 1);
+            if (!node.IsAvailableEverywhere)
             {
-                yield return $"{type} a{n.Id} = 0;";
+                yield return $"{type} a{node.Id} = 0;";
             }
             else
             {
-                string text = n.Kind == ValueKind.Input ? code.ReadText(n.Source.Op, n.Source.Position) : $"v{n.Homes[0].Reg}.{ComponentNames[n.Homes[0].Comp]}";
-                yield return $"{type} a{n.Id} = {Cast(text, ScalarType.Float, VarType(n))};";
+                string text = node.Kind == ValueKind.Input ? code.ReadText(node.Source.Operand, node.Source.Position) : RegisterText(node.Homes[0].Place, new[] { node.Homes[0].Place.Component });
+                yield return $"{type} a{node.Id} = {Cast(text, Float, TypeOrFloat(node))};";
             }
         }
     }
