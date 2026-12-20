@@ -242,7 +242,7 @@ public sealed class Program : ProgramInfo
     // Every read of a constant buffer member gives expr.
     public void Read(string input, string expr) => Plan.ReplaceInput(input, expr);
 
-    // Members read zero and textures sample zero; a name the program lacks is skipped.
+    // Members read zero and textures sample zero; a name the program lacks is skipped; a structured or raw buffer throws.
     public void Zero(params string[] names) => Plan.Zero(names);
 
     // main() runs this statement instead of run().

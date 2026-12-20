@@ -1,3 +1,4 @@
+using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler;
 using AssetRipper.Export.Modules.Shaders.UltraShaderConverter.DirectXDisassembler.Blocks;
 
 namespace ShaderLoader.Decompile;
@@ -52,6 +53,9 @@ public partial class DxbcToHlsl
     internal bool HasMember(string name) => _cbuffers.Values.Any(c => c.Members.Any(m => m.Name == name));
 
     internal bool HasResource(string name) => _resources.Values.Any(r => r.Name == name);
+
+    internal bool HasBuffer(string name) => _resources.Values.Any(r => r.Name == name
+        && (r.Dimension == ResourceDimension.structured_buffer || r.Dimension == ResourceDimension.raw_buffer));
 
     // A leaf operand's float read at a position, as the printer writes it (with the active hooks).
     internal string ReadText(SHDRInstructionOperand operand, int position) => UnmodifiedText(operand, new[] { position }, ScalarType.Float);

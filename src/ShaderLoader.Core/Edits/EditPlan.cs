@@ -80,7 +80,17 @@ internal sealed class EditPlan : IWriteHooks
         _inputExpressions[name] = expression;
     }
 
-    public void Zero(IEnumerable<string> names) => _zeroed.UnionWith(names);
+    public void Zero(IEnumerable<string> names)
+    {
+        foreach (string name in names)
+        {
+            if (Owner.Code.HasBuffer(name))
+            {
+                throw Owner.Fail($"Zero(\"{name}\"): loads from a structured or raw buffer never ask the hooks, so it cannot be zeroed");
+            }
+        }
+        _zeroed.UnionWith(names);
+    }
 
     public void SetEntry(string statement) => _entryStatement = statement;
 

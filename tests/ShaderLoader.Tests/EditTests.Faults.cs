@@ -21,4 +21,12 @@ public partial class EditTests
         var error = Assert.ThrowsExactly<EditException>(() => set.Apply(new[] { Source("Light", Light()) }));
         StringAssert.Contains(error.Message, "shader 'Test/Shader'");
     }
+
+    [TestMethod]
+    public void ZeroOfABufferThrows()
+    {
+        var error = Throws("Buffers", new ParamsBlob(), p => p.Zero("t0"));
+        StringAssert.Contains(error.Message, "Zero(\"t0\")");
+        StringAssert.Contains(error.Message, "never ask the hooks");
+    }
 }
