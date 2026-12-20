@@ -119,7 +119,7 @@ public class InputRuleTests
         rdef.Resources.Add(new ResourceDefinitions.Resource { Name = "s2", Type = InputType.Sampler, BindPoint = 2 });
         var own = new ParamBlob { Version = 0x0C0A75BA };
         own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
-        var known = new ParamsBlob().Build();
+        var known = new TestParameters().Build();
         Assert.IsFalse(InputBinder.AddMissing(own, known, rdef));
         Assert.AreEqual(1, own.Buffers.Count);
         Assert.AreEqual(0, own.Bindings.Count);
@@ -130,7 +130,7 @@ public class InputRuleTests
     {
         var own = new ParamBlob { Version = 0x0C0A75BA };
         own.Buffers.Add(new ParamBlob.BufferRecord { Name = "" });
-        var known = new ParamsBlob().Float("_Tint", 32, 1, 4).Texture("_MainTex", 0, 0).Build();
+        var known = new TestParameters().Float("_Tint", 32, 4).Texture("_MainTex", 0, 0).Build();
         var moved = new ResourceDefinitions();
         var cb = new ResourceDefinitions.ConstantBuffer { Name = "Globals_", BindPoint = 0, Size = 64 };
         cb.Variables.Add(new ResourceDefinitions.Variable { Name = "_Tint", Class = VariableClass.Vector, Type = VariableType.Float, Rows = 1, Columns = 4, Offset = 48 });

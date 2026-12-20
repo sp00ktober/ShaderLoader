@@ -11,19 +11,19 @@ namespace ShaderLoader.Tests;
 [UsesVerify]
 public partial class EditTests
 {
-    private static ParamsBlob Light() => new ParamsBlob().Float("_LightDir", 0, 1, 4).Float("_LightColor", 16, 1, 4).Float("_Other", 32, 1, 4).Float("_Gain", 48);
+    private static TestParameters Light() => new TestParameters().Float("_LightDir", 0, 4).Float("_LightColor", 16, 4).Float("_Other", 32, 4).Float("_Gain", 48);
 
-    private static ParamsBlob Split() => new ParamsBlob().Float("_Scale", 0, 1, 4).Float("_Offset", 16, 1, 4);
+    private static TestParameters Split() => new TestParameters().Float("_Scale", 0, 4).Float("_Offset", 16, 4);
 
-    private static ParamsBlob Branch() => new ParamsBlob().Float("_Mode", 0).Float("_Day", 16, 1, 4).Float("_Night", 32, 1, 4);
+    private static TestParameters Branch() => new TestParameters().Float("_Mode", 0).Float("_Day", 16, 4).Float("_Night", 32, 4);
 
-    private static ParamsBlob Mixed() => new ParamsBlob().Float("_K", 0, 1, 4);
+    private static TestParameters Mixed() => new TestParameters().Float("_K", 0, 4);
 
-    private static ParamsBlob Shared() => new ParamsBlob().Float("_K", 0, 1, 4);
+    private static TestParameters Shared() => new TestParameters().Float("_K", 0, 4);
 
-    private static ParamsBlob Suns() => new ParamsBlob().Float("_SunDir", 0, 1, 4).Float("_SunColor", 16, 1, 4).Float("_Sky", 32, 1, 4).Float("_Use", 48);
+    private static TestParameters Suns() => new TestParameters().Float("_SunDir", 0, 4).Float("_SunColor", 16, 4).Float("_Sky", 32, 4).Float("_Use", 48);
 
-    private static SourceProgram Source(string name, ParamsBlob blob, string[] keywords = null)
+    private static SourceProgram Source(string name, TestParameters blob, string[] keywords = null)
     {
         byte[] dxbc = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Dxbc", name + ".ms.dxbc"));
         var program = new ShaderProgram
@@ -42,10 +42,10 @@ public partial class EditTests
     private static EditSet Set() => new EditSet("test.mod", "Test/Shader");
 
     // The HLSL of the one program with the edit applied.
-    private static string Edited(string name, ParamsBlob blob, Action<EditProgram> edit) =>
+    private static string Edited(string name, TestParameters blob, Action<EditProgram> edit) =>
         Set().Edit(p => true, edit).Apply(new[] { Source(name, blob) }).Single().Hlsl;
 
-    private static EditException Throws(string name, ParamsBlob blob, Action<EditProgram> edit) =>
+    private static EditException Throws(string name, TestParameters blob, Action<EditProgram> edit) =>
         Assert.ThrowsExactly<EditException>(() => Edited(name, blob, edit));
 
     private static Task Snapshot(string hlsl) => Verify(hlsl, "txt");
@@ -260,7 +260,7 @@ public partial class EditTests
         other.Replace("{0} * {1}", lit.Result);
     }));
 
-    private static ParamsBlob Tint() => new ParamsBlob().Float("_Tint", 0, 1, 4);
+    private static TestParameters Tint() => new TestParameters().Float("_Tint", 0, 4);
 
     [TestMethod]
     public void Interpolant()
@@ -320,11 +320,11 @@ public partial class EditTests
     }
 
     [TestMethod]
-    public Task ZeroATexture() => Snapshot(Edited("Texture", new ParamsBlob().Float("_Tint", 0, 1, 4).Float("_Bias", 16, 1, 4).Texture("_MainTex", 0, 0),
+    public Task ZeroATexture() => Snapshot(Edited("Texture", new TestParameters().Float("_Tint", 0, 4).Float("_Bias", 16, 4).Texture("_MainTex", 0, 0),
         p => p.Zero("_MainTex")));
 
     [TestMethod]
-    public Task ReplaceATextureRead() => Snapshot(Edited("Texture", new ParamsBlob().Float("_Tint", 0, 1, 4).Float("_Bias", 16, 1, 4).Texture("_MainTex", 0, 0),
+    public Task ReplaceATextureRead() => Snapshot(Edited("Texture", new TestParameters().Float("_Tint", 0, 4).Float("_Bias", 16, 4).Texture("_MainTex", 0, 0),
         p => p.Values(ValueKind.Texture)[2].Replace("1.0 - {0}")));
 
     [TestMethod]
@@ -565,7 +565,7 @@ void Suns() {
     public void LoopThrows()
     {
         var e = Assert.ThrowsExactly<EditException>(() =>
-            Set().Edit(p => true, p => { }).Apply(new[] { Source("Loop", new ParamsBlob().Float("_Count", 0, 1, 4).Float("_V", 16, 1, 4)) }));
+            Set().Edit(p => true, p => { }).Apply(new[] { Source("Loop", new TestParameters().Float("_Count", 0, 4).Float("_V", 16, 4)) }));
         StringAssert.Contains(e.Message, "loop");
         StringAssert.Contains(e.Message, "Test/Shader");
     }
