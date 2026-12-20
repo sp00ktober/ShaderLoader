@@ -484,12 +484,13 @@ void Suns() {
     [TestMethod]
     public void ReplacingTwiceThrows()
     {
-        Throws("Light", Light(), p =>
+        var e = Throws("Light", Light(), p =>
         {
             var d = p.Dots("_LightDir")[0];
             d.Replace("{0}");
             d.Replace("{0}");
         });
+        StringAssert.Contains(e.Message, "is replaced twice");
     }
 
     [TestMethod]
@@ -506,13 +507,14 @@ void Suns() {
     [TestMethod]
     public void ArgComputedLaterIsNotAvailable()
     {
-        Throws("Light", Light(), p =>
+        var e = Throws("Light", Light(), p =>
         {
             var dots = p.Dots("_LightDir");
             var first = dots.OrderBy(d => d.Result.Order).First();
             var last = dots.OrderBy(d => d.Result.Order).Last();
             first.Replace("{0} + {1}", last.Result);
         });
+        StringAssert.Contains(e.Message, "is not computed before the place");
     }
 
     [TestMethod]
@@ -529,7 +531,8 @@ void Suns() {
     [TestMethod]
     public void MoreSlotsThanArgsThrows()
     {
-        Throws("Light", Light(), p => p.Dots("_LightDir")[0].Replace("{0} + {2}"));
+        var e = Throws("Light", Light(), p => p.Dots("_LightDir")[0].Replace("{0} + {2}"));
+        StringAssert.Contains(e.Message, "uses {2} but has 0 args");
     }
 
     [TestMethod]
@@ -542,11 +545,12 @@ void Suns() {
     [TestMethod]
     public void UseAtAJoinCannotBeReplacedAlone()
     {
-        Throws("Branch", Branch(), p =>
+        var e = Throws("Branch", Branch(), p =>
         {
             var add = p.Values(ValueKind.Add)[0];
             add.Replace(add.Uses, "{0}");
         });
+        StringAssert.Contains(e.Message, "at a join of if/else branches");
     }
 
     [TestMethod]

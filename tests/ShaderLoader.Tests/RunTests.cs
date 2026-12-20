@@ -37,6 +37,8 @@ public class RunTests
         var results = f.Run(new[] { Set() }, compiler, threads: 4);
         Assert.AreEqual(Names.Length, results.Count);
         Assert.IsTrue(results.Values.All(r => r.SetId == "set" && !r.Cached));
+        int pixelEntries = Names.Sum(name => new ShaderBlob(Study.Unity[name]).PassPrograms().Where(p => p.Stage == "ps").Select(p => p.Index).Distinct().Count());
+        Assert.AreEqual(pixelEntries, compiler.Calls, "one compile per pixel program");
     }
 
     // ---- A failing shader
@@ -123,15 +125,10 @@ public class RunTests
             ["variant"] = Keys(f, Set().Variant(p => true, new[] { "KW" }, p => { })).ToList(),
             ["compiler"] = Keys(f, Set(), new FakeCompiler { Identity = "fake-2" }).ToList(),
             ["template"] = Keys(f, Set(), template: Study.Template.Concat(new byte[] { 0 }).ToArray()).ToList(),
-            ["closure value"] = Keys(f, Closure(1)).ToList(),
         };
         CollectionAssert.AreNotEqual(Keys(f, Closure(1)).ToList(), Keys(f, Closure(2)).ToList());
         foreach (var (part, keys) in others)
-        {
-            if (part == "closure value")
-                continue;
             Assert.IsFalse(keys.Intersect(baseKeys).Any(), part);
-        }
         File.SetLastWriteTimeUtc(f.DataFile, File.GetLastWriteTimeUtc(f.DataFile).AddMinutes(1));
         Assert.IsFalse(Keys(f, Set()).Intersect(baseKeys).Any(), "data file time");
         File.AppendAllText(f.DataFile, "x");
