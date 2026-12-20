@@ -258,7 +258,6 @@ public partial class DxbcToHlsl
     {
         public Member Member;
         public string Base, Comp; // the member (or its element or row) and the swizzle text of this component
-        public bool Matrix;
         public T Type;
         public int Index; // the component's position in the member in dwords, -1 when the row is relative
     }
@@ -289,7 +288,6 @@ public partial class DxbcToHlsl
             int column = within / 16, rowIndex = within % 16 / 4;
             slot.Base = m.ArraySize > 0 ? $"{MemberText(m)}[{e}]" : MemberText(m);
             slot.Comp = $"_m{rowIndex}{column}";
-            slot.Matrix = true;
         }
         else if (m.ArraySize > 0)
         {
@@ -353,7 +351,7 @@ public partial class DxbcToHlsl
         }
 
         // Runs of components from the same base (member, element) merge into one swizzle.
-        var groups = new List<(string Base, T Type, StringBuilder Swizzle, bool MatrixSwz)>();
+        var groups = new List<(string Base, T Type, StringBuilder Swizzle)>();
         foreach (int c in sel)
         {
             CBufferSlot at = Locate(cb, row, relExpr, c);
@@ -365,7 +363,7 @@ public partial class DxbcToHlsl
             }
             else
             {
-                groups.Add((at.Base, type, new StringBuilder(at.Comp), at.Matrix));
+                groups.Add((at.Base, type, new StringBuilder(at.Comp)));
             }
         }
         var parts = new List<string>();

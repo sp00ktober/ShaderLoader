@@ -94,7 +94,6 @@ internal sealed class Node
     public bool HasRead;          // read at ReadSite (a leaf or modifier of an operand)
     public Site ReadSite;
     public LeafSource Source;
-    public bool Zeroed;
 
     public bool Global => Kind == ValueKind.Input || Kind == ValueKind.Interpolant || Kind == ValueKind.Constant;
     // Computed as a float; bits of no known type (constants) only when everything reads them as floats.

@@ -60,15 +60,10 @@ public sealed class Use
         E = edge;
     }
 
-    // The value used, and the value that uses it (null for a sink).
-    public Value Value => P.Wrap(E.From);
-
+    // The value that uses it (null for a sink).
     public Value User => E.To == null ? null : P.Wrap(E.To);
 
     public SinkKind Sink => E.Sink;
-
-    // The position among the user's operands.
-    public int Operand => E.Operand;
 
     public Found<Join> Joins(string input) => P.Joins(UserNodes(), P.Leaf(input), $"use.Joins(\"{input}\")");
 

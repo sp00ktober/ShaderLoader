@@ -34,8 +34,6 @@ internal sealed class EditPlan : IWriteHooks
         public (int, int, int, int) Key;
         public int Inst;
         public Region Region;
-        public Site Site;
-        public bool Inline;
     }
 
     private readonly SetParts _set;
@@ -152,7 +150,7 @@ internal sealed class EditPlan : IWriteHooks
         }
         if (n.Staged)
         {
-            return new Place { Key = (1, n.Inst, n.StageComp, (int)n.Role), Inst = n.Inst, Region = n.Region, Inline = true, Site = Site.Stage(n.Inst, n.StageComp, n.Role) };
+            return new Place { Key = (1, n.Inst, n.StageComp, (int)n.Role), Inst = n.Inst, Region = n.Region };
         }
         if (n.HasRead)
         {
@@ -172,16 +170,16 @@ internal sealed class EditPlan : IWriteHooks
             case SiteKind.Read:
                 return ReadPlace(e.Site, e.Region);
             case SiteKind.Stage:
-                return new Place { Key = (1, e.Site.Inst, e.Site.Comp, (int)e.Site.Role), Inst = e.Site.Inst, Region = e.Region, Inline = true, Site = e.Site };
+                return new Place { Key = (1, e.Site.Inst, e.Site.Comp, (int)e.Site.Role), Inst = e.Site.Inst, Region = e.Region };
             case SiteKind.Exit:
-                return new Place { Key = (3, Owner.G.Sinks.IndexOf(e), 0, 0), Inst = int.MaxValue, Region = null, Site = e.Site };
+                return new Place { Key = (3, Owner.G.Sinks.IndexOf(e), 0, 0), Inst = int.MaxValue, Region = null };
             default:
                 throw Owner.Fail("Replace: a use at a join of if/else branches or in an index can't be replaced alone; replace the value instead");
         }
     }
 
     private static Place ReadPlace(Site s, Region region) =>
-        new Place { Key = (2, s.Inst, s.Op, s.Comp * 4 + s.Slot), Inst = s.Inst, Region = region, Inline = true, Site = s };
+        new Place { Key = (2, s.Inst, s.Op, s.Comp * 4 + s.Slot), Inst = s.Inst, Region = region };
 
     // The vectors of the args, each checked to be available at the place.
     private Node[][] Check(Value[] args, Place place)
@@ -239,7 +237,7 @@ internal sealed class EditPlan : IWriteHooks
         _after.Clear();
         var writes = new SortedDictionary<int, List<(Node, Repl)>>();
         var exits = new List<string>();
-        void AtSite(Node n, Repl r, Site s, bool node)
+        void AtSite(Node n, Repl r, Site s)
         {
             if (s.Kind == SiteKind.Read)
             {
@@ -269,7 +267,7 @@ internal sealed class EditPlan : IWriteHooks
             }
             else
             {
-                AtSite(n, kv.Value, n.Staged ? Site.Stage(n.Inst, n.StageComp, n.Role) : n.ReadSite, true);
+                AtSite(n, kv.Value, n.Staged ? Site.Stage(n.Inst, n.StageComp, n.Role) : n.ReadSite);
             }
         }
         foreach (var kv in _uses)
@@ -283,7 +281,7 @@ internal sealed class EditPlan : IWriteHooks
             }
             else
             {
-                AtSite(kv.Key.From, kv.Value, kv.Key.Site, false);
+                AtSite(kv.Key.From, kv.Value, kv.Key.Site);
             }
         }
         foreach (var kv in writes)
@@ -378,7 +376,7 @@ internal sealed class EditPlan : IWriteHooks
         var inputs = _set.Inputs.Where(i => !code.HasMember(i.Name)).ToList();
         if (inputs.Count > 0)
         {
-            sb.AppendLine($"cbuffer SL_{DxbcToHlsl.Identifier(_set.Id)} : register(b{code.FreeCBuffer(new int[0])})");
+            sb.AppendLine($"cbuffer SL_{DxbcToHlsl.Identifier(_set.Id)} : register(b{code.FreeCBuffer()})");
             sb.AppendLine("{");
             foreach (var (type, name, count) in inputs)
             {
@@ -430,7 +428,7 @@ internal sealed class EditPlan : IWriteHooks
 
     public IEnumerable<string> Locals(DxbcToHlsl code)
     {
-        foreach (Node n in _copies.Where(n => n.Kind != ValueKind.Constant).OrderBy(n => n.Id))
+        foreach (Node n in _copies.OrderBy(n => n.Id))
         {
             string type = DxbcToHlsl.TypeOf(VarType(n), 1);
             if (!n.Global)

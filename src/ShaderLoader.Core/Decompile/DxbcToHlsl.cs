@@ -73,8 +73,7 @@ public partial class DxbcToHlsl
     private readonly Dictionary<int, string> _interp = new Dictionary<int, string>();
     private readonly List<Element> _inputs = new List<Element>();
     private readonly List<Element> _outputs = new List<Element>();
-    private readonly HashSet<string> _used = new HashSet<string>();
-    private uint[] _icb = new uint[0];
+    private uint[] _icb = Array.Empty<uint>();
     private int _temps;
     private int _flags;
     private readonly StringBuilder _body = new StringBuilder();

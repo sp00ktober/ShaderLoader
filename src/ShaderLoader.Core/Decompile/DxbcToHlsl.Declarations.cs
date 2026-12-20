@@ -76,10 +76,6 @@ public partial class DxbcToHlsl
                 {
                     var op = inst.declData!.operands.Length > 0 ? inst.declData.operands[0] : null;
                     int reg = op != null ? op.arraySizes[0] : (int)inst.tokens[2];
-                    if (op == null && inst.tokens.Length > 2)
-                    {
-                        reg = (int)inst.tokens[2];
-                    }
                     _interp[reg] = Interpolation((int)((t0 >> 11) & 0xf));
                     break;
                 }

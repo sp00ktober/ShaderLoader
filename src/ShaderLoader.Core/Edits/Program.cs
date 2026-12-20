@@ -11,7 +11,6 @@ public class ProgramInfo
     internal ProgramInfo(string shader, ShaderProgram program)
     {
         Shader = shader;
-        Blob = program.Index;
         PassIndex = program.Pass;
         PassName = program.PassName ?? "";
         LightMode = program.LightMode ?? "";
@@ -21,8 +20,6 @@ public class ProgramInfo
 
     public string Shader { get; }
 
-    // The program's entry in the shader's blob.
-    public int Blob { get; }
     public int PassIndex { get; }
     public string PassName { get; }
     public string LightMode { get; }
