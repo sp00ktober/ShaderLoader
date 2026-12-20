@@ -45,7 +45,7 @@ public sealed class Found<T> : IReadOnlyList<T>
 public sealed class Join
 {
     public Value Value { get; internal set; }
-    public JoinKind How { get; internal set; }
+    public JoinKind Kind { get; internal set; }
 }
 
 // An operand of a value or a sink: one value used by another, or by an output or a discard.

@@ -95,13 +95,13 @@ public partial class EditTests
         {
             var lit = LitDot(p).Result;
             var joins = lit.Joins("_LightColor").Exactly(3);
-            Assert.IsTrue(joins.All(j => j.How == JoinKind.Scale));
+            Assert.IsTrue(joins.All(j => j.Kind == JoinKind.Scale));
             Assert.IsTrue(lit.Meets("_LightColor"));
             Assert.IsTrue(lit.Scales("_LightColor"));
             // It is summed with the dot of _Other at the end: they meet there, as a sum.
             Assert.IsTrue(lit.Meets("_Other"));
             Assert.IsFalse(lit.Scales("_Other"));
-            Assert.AreEqual(JoinKind.Mix, lit.Joins("_Other")[0].How);
+            Assert.AreEqual(JoinKind.Mix, lit.Joins("_Other")[0].Kind);
             Assert.IsFalse(lit.Meets("_NoSuch"));
             var constant = p.Dots("_LightDir").Single(d => !d.Other.IsInterpolant).Result;
             Assert.IsTrue(constant.Meets("_LightColor"));

@@ -223,14 +223,14 @@ public sealed class Program : ProgramInfo
         return new Found<Join>(this, query, first.Select(n => new Join
         {
             Value = ValueOf(n),
-            How = n.Kind == ValueKind.Mul || n.Kind == ValueKind.Div ? JoinKind.Scale : JoinKind.Mix,
+            Kind = n.Kind == ValueKind.Mul || n.Kind == ValueKind.Div ? JoinKind.Scale : JoinKind.Mix,
         }));
     }
 
     // All first joins are products or quotients; false when there are none. Throws when some are and some are not.
     internal bool Scales(Found<Join> joins)
     {
-        int scale = joins.Count(j => j.How == JoinKind.Scale);
+        int scale = joins.Count(j => j.Kind == JoinKind.Scale);
         if (scale > 0 && scale < joins.Count)
         {
             throw Fail($"{joins.Query}: {scale} of {joins.Count} joins scale, the others do not");
