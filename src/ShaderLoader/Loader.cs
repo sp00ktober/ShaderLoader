@@ -33,7 +33,7 @@ internal static class Loader
     // No exception leaves the loader: the game's loading must go on.
     private static IEnumerator Guarded(IEnumerator steps)
     {
-        for (; ; )
+        while (true)
         {
             try
             {
