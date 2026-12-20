@@ -24,127 +24,124 @@ internal static class Evaluator
         public uint AsBits => IsFloat ? BitConverter.ToUInt32(BitConverter.GetBytes((float)D), 0) : B;
     }
 
-    private static ulong Hash(string s, int a, int b)
+    private static ulong Hash(string text, int first, int second)
     {
-        ulong h = 14695981039346656037UL;
-        foreach (char c in s)
-        {
-            h = (h ^ c) * 1099511628211UL;
-        }
-        h = (h ^ (ulong)(a + 1000)) * 1099511628211UL;
-        h = (h ^ (ulong)(b + 1000)) * 1099511628211UL;
-        h ^= h >> 29;
-        h *= 0xbf58476d1ce4e5b9UL;
-        h ^= h >> 32;
-        return h;
+        ulong hash = 14695981039346656037UL;
+        foreach (char character in text)
+            hash = (hash ^ character) * 1099511628211UL;
+        hash = (hash ^ (ulong)(first + 1000)) * 1099511628211UL;
+        hash = (hash ^ (ulong)(second + 1000)) * 1099511628211UL;
+        hash ^= hash >> 29;
+        hash *= 0xbf58476d1ce4e5b9UL;
+        hash ^= hash >> 32;
+        return hash;
     }
 
     // An input value in [0.1, 2.1]: no zeros or negatives, so reciprocals and roots stay finite and what a compiler may
     // fold (x * 0) is not seen.
-    private static Val Input(string name, int comp, int seed)
+    private static Val Input(string name, int component, int seed)
     {
-        ulong h = Hash(name, comp, seed);
-        return Val.Float((float)(0.1 + (h >> 8) % 20000 / 10000.0));
+        ulong hash = Hash(name, component, seed);
+        return Val.Float((float)(0.1 + (hash >> 8) % 20000 / 10000.0));
     }
 
-    private static double Smooth(string name, int comp, string op, IEnumerable<double> args)
+    private static double Smooth(string name, int component, string operation, IEnumerable<double> arguments)
     {
-        double x = Hash(name + op, comp, 0) % 1000 / 100.0;
-        int i = 1;
-        foreach (double a in args)
-        {
-            x += a * (0.37 + 0.11 * i++);
-        }
-        return 0.5 + 0.5 * Math.Sin(x);
+        double sum = Hash(name + operation, component, 0) % 1000 / 100.0;
+        int position = 1;
+        foreach (double argument in arguments)
+            sum += argument * (0.37 + 0.11 * position++);
+        return 0.5 + 0.5 * Math.Sin(sum);
     }
 
-    private static Val Mask(bool b) => Val.Bits(b ? 0xffffffffu : 0u);
+    private static Val Mask(bool condition) => Val.Bits(condition ? 0xffffffffu : 0u);
 
-    public static Dictionary<string, double> Run(Graph g, int seed, out bool unknown)
+    // The value of each sink for one made-up input, by sink name and number; unknown: some instruction has no meaning here.
+    public static Dictionary<string, double> Run(Graph graph, int seed, out bool unknown)
     {
         unknown = false;
-        var value = new Dictionary<Node, Val>();
-        foreach (Node n in g.Nodes)
+        var values = new Dictionary<Node, Val>();
+        foreach (Node node in graph.Nodes)
         {
-            Val[] a = n.Args.Select(x => value[x]).ToArray();
-            switch (n.Kind)
-            {
-                case ValueKind.Constant:
-                    value[n] = Val.Bits(n.Bits);
-                    continue;
-                case ValueKind.Input:
-                case ValueKind.Interpolant:
-                    value[n] = Input(n.Name, n.Comp == -1 && a.Length > 0 ? (int)a[0].AsBits : n.Comp, seed);
-                    continue;
-                case ValueKind.Add:
-                    value[n] = Val.Float(a[0].AsFloat + a[1].AsFloat);
-                    continue;
-                case ValueKind.Mul:
-                    value[n] = Val.Float(a[0].AsFloat * a[1].AsFloat);
-                    continue;
-                case ValueKind.Div:
-                    value[n] = Val.Float(a[0].AsFloat / a[1].AsFloat);
-                    continue;
-                case ValueKind.Neg:
-                    value[n] = n.Type == DxbcToHlsl.T.F ? Val.Float(-a[0].AsFloat) : Val.Bits((uint)(-(int)a[0].AsBits));
-                    continue;
-                case ValueKind.Abs:
-                    value[n] = n.Type == DxbcToHlsl.T.F ? Val.Float(Math.Abs(a[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)a[0].AsBits));
-                    continue;
-                case ValueKind.Saturate:
-                    value[n] = Val.Float(double.IsNaN(a[0].AsFloat) ? 0 : Math.Min(1, Math.Max(0, a[0].AsFloat)));
-                    continue;
-                case ValueKind.Dot:
-                {
-                    double sum = 0;
-                    for (int i = 0; i < n.ArgsA; i++)
-                    {
-                        sum += a[i].AsFloat * a[n.ArgsA + i].AsFloat;
-                    }
-                    value[n] = Val.Float(sum);
-                    continue;
-                }
-                case ValueKind.Select:
-                    value[n] = a[0].AsBits != 0 ? a[1] : a[2];
-                    continue;
-                case ValueKind.Texture:
-                    value[n] = Val.Float(Smooth(n.Name, n.Comp, n.Op, n.Args.Select((x, i) => n.In[i].Required == DxbcToHlsl.T.F ? a[i].AsFloat : (int)a[i].AsBits)));
-                    continue;
-            }
-            Val? r = Op(n, a);
-            if (r == null)
+            Val[] arguments = node.Args.Select(x => values[x]).ToArray();
+            Val? value = Evaluate(node, arguments, seed);
+            if (value == null)
             {
                 unknown = true;
-                r = Val.Bits(0);
+                value = Val.Bits(0);
             }
-            value[n] = r.Value;
+            values[node] = value.Value;
         }
+        return Sinks(graph, values);
+    }
+
+    private static Val? Evaluate(Node node, Val[] arguments, int seed)
+    {
+        switch (node.Kind)
+        {
+            case ValueKind.Constant:
+                return Val.Bits(node.Bits);
+            case ValueKind.Input:
+            case ValueKind.Interpolant:
+                return Input(node.Name, node.Comp == -1 && arguments.Length > 0 ? (int)arguments[0].AsBits : node.Comp, seed);
+            case ValueKind.Add:
+                return Val.Float(arguments[0].AsFloat + arguments[1].AsFloat);
+            case ValueKind.Mul:
+                return Val.Float(arguments[0].AsFloat * arguments[1].AsFloat);
+            case ValueKind.Div:
+                return Val.Float(arguments[0].AsFloat / arguments[1].AsFloat);
+            case ValueKind.Neg:
+                return node.Type == DxbcToHlsl.T.F ? Val.Float(-arguments[0].AsFloat) : Val.Bits((uint)(-(int)arguments[0].AsBits));
+            case ValueKind.Abs:
+                return node.Type == DxbcToHlsl.T.F ? Val.Float(Math.Abs(arguments[0].AsFloat)) : Val.Bits((uint)Math.Abs((int)arguments[0].AsBits));
+            case ValueKind.Saturate:
+                return Val.Float(double.IsNaN(arguments[0].AsFloat) ? 0 : Math.Min(1, Math.Max(0, arguments[0].AsFloat)));
+            case ValueKind.Dot:
+                return Val.Float(DotProduct(node, arguments));
+            case ValueKind.Select:
+                return arguments[0].AsBits != 0 ? arguments[1] : arguments[2];
+            case ValueKind.Texture:
+                return Val.Float(Smooth(node.Name, node.Comp, node.Op, node.Args.Select((x, i) => node.In[i].Required == DxbcToHlsl.T.F ? arguments[i].AsFloat : (int)arguments[i].AsBits)));
+            default:
+                return Op(node, arguments);
+        }
+    }
+
+    private static double DotProduct(Node node, Val[] arguments)
+    {
+        double sum = 0;
+        for (int i = 0; i < node.ArgsA; i++)
+            sum += arguments[i].AsFloat * arguments[node.ArgsA + i].AsFloat;
+        return sum;
+    }
+
+    // Each output as a number; the discards as 1 when any fires, else 0.
+    private static Dictionary<string, double> Sinks(Graph graph, Dictionary<Node, Val> values)
+    {
         var result = new Dictionary<string, double>();
         var counts = new Dictionary<string, int>();
         double discards = 0;
-        foreach (Edge e in g.Sinks)
+        foreach (Edge edge in graph.Sinks)
         {
-            if (e.Sink == SinkKind.Discard)
+            if (edge.Sink == SinkKind.Discard)
             {
-                if (e.SinkName == "nz" || e.SinkName == "z")
-                {
-                    discards += (value[e.From].AsBits != 0) == (e.SinkName == "nz") ? 1 : 0;
-                }
+                if (edge.SinkName == "nz" || edge.SinkName == "z")
+                    discards += (values[edge.From].AsBits != 0) == (edge.SinkName == "nz") ? 1 : 0;
                 continue;
             }
-            int k = counts.TryGetValue(e.SinkName, out int c) ? c : 0;
-            counts[e.SinkName] = k + 1;
-            result[$"{e.SinkName}.{k}"] = value[e.From].AsFloat;
+            int number = counts.TryGetValue(edge.SinkName, out int count) ? count : 0;
+            counts[edge.SinkName] = number + 1;
+            result[$"{edge.SinkName}.{number}"] = values[edge.From].AsFloat;
         }
         result["discard"] = discards > 0 ? 1 : 0;
         return result;
     }
 
-    private static Val? Op(Node n, Val[] a)
+    private static Val? Op(Node node, Val[] arguments)
     {
-        double f0 = a.Length > 0 ? a[0].AsFloat : 0, f1 = a.Length > 1 ? a[1].AsFloat : 0;
-        uint u0 = a.Length > 0 ? a[0].AsBits : 0, u1 = a.Length > 1 ? a[1].AsBits : 0, u2 = a.Length > 2 ? a[2].AsBits : 0, u3 = a.Length > 3 ? a[3].AsBits : 0;
-        switch (n.Op)
+        double f0 = arguments.Length > 0 ? arguments[0].AsFloat : 0, f1 = arguments.Length > 1 ? arguments[1].AsFloat : 0;
+        uint u0 = arguments.Length > 0 ? arguments[0].AsBits : 0, u1 = arguments.Length > 1 ? arguments[1].AsBits : 0, u2 = arguments.Length > 2 ? arguments[2].AsBits : 0, u3 = arguments.Length > 3 ? arguments[3].AsBits : 0;
+        switch (node.Op)
         {
             case "min": return Val.Float(Math.Min(f0, f1));
             case "max": return Val.Float(Math.Max(f0, f1));
@@ -195,33 +192,34 @@ internal static class Evaluator
             case "ftou": return Val.Bits(double.IsNaN(f0) || f0 < 0 ? 0 : (uint)Math.Min(uint.MaxValue, f0));
             case "countbits":
             {
-                uint c = 0;
-                for (uint v = u0; v != 0; v &= v - 1) c++;
-                return Val.Bits(c);
+                uint count = 0;
+                for (uint remaining = u0; remaining != 0; remaining &= remaining - 1)
+                    count++;
+                return Val.Bits(count);
             }
             case "ubfe":
             {
-                int w = (int)(u0 & 31), o = (int)(u1 & 31);
-                return Val.Bits(w == 0 ? 0 : (u2 << (32 - w - o)) >> (32 - w));
+                int width = (int)(u0 & 31), offset = (int)(u1 & 31);
+                return Val.Bits(width == 0 ? 0 : (u2 << (32 - width - offset)) >> (32 - width));
             }
             case "ibfe":
             {
-                int w = (int)(u0 & 31), o = (int)(u1 & 31);
-                return Val.Bits(w == 0 ? 0 : (uint)(((int)u2 << (32 - w - o)) >> (32 - w)));
+                int width = (int)(u0 & 31), offset = (int)(u1 & 31);
+                return Val.Bits(width == 0 ? 0 : (uint)(((int)u2 << (32 - width - offset)) >> (32 - width)));
             }
             case "bfi":
             {
-                int w = (int)(u0 & 31), o = (int)(u1 & 31);
-                uint mask = ((1u << w) - 1u) << o;
-                return Val.Bits(((u2 << o) & mask) | (u3 & ~mask));
+                int width = (int)(u0 & 31), offset = (int)(u1 & 31);
+                uint mask = ((1u << width) - 1u) << offset;
+                return Val.Bits(((u2 << offset) & mask) | (u3 & ~mask));
             }
             case "resinfo":
             case "ld_structured":
             case "ld_raw":
             case "icb":
-                return Val.Float(Smooth(n.Name + n.Op, 0, n.Op, a.Select(x => (double)(int)x.AsBits)));
-            case "xload": return a[1 + (int)Math.Min(u0, (uint)(a.Length - 2))];
-            case "xstore": return u2 == n.Comp ? a[1] : a[0];
+                return Val.Float(Smooth(node.Name + node.Op, 0, node.Op, arguments.Select(x => (double)(int)x.AsBits)));
+            case "xload": return arguments[1 + (int)Math.Min(u0, (uint)(arguments.Length - 2))];
+            case "xstore": return u2 == node.Comp ? arguments[1] : arguments[0];
         }
         return null;
     }

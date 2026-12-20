@@ -90,41 +90,41 @@ public static class Equivalence
 
     private static SortedDictionary<string, string> Digest(DxbcToHlsl code, bool loose)
     {
-        Graph g = GraphBuilder.Build(code);
-        var hash = loose ? Loosely(g) : Hashes(g);
+        Graph graph = GraphBuilder.Build(code);
+        var hash = loose ? Loosely(graph) : Hashes(graph);
         var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var counts = new Dictionary<string, int>();
         var discards = new List<ulong>();
-        foreach (Edge e in g.Sinks)
+        foreach (Edge edge in graph.Sinks)
         {
-            if (e.Sink == SinkKind.Discard)
+            if (edge.Sink == SinkKind.Discard)
             {
-                discards.Add(Mix(hash[e.From], 7));
+                discards.Add(Mix(hash[edge.From], 7));
                 continue;
             }
-            int k = counts.TryGetValue(e.SinkName, out int c) ? c : 0;
-            counts[e.SinkName] = k + 1;
-            result[$"{e.SinkName}.{k}"] = hash[e.From].ToString("x16");
+            int k = counts.TryGetValue(edge.SinkName, out int c) ? c : 0;
+            counts[edge.SinkName] = k + 1;
+            result[$"{edge.SinkName}.{k}"] = hash[edge.From].ToString("x16");
         }
         discards.Sort();
         result["discard"] = Sequence(discards).ToString("x16");
         return result;
     }
 
-    private static Dictionary<Node, ulong> Loosely(Graph g)
+    private static Dictionary<Node, ulong> Loosely(Graph graph)
     {
         var sums = new Dictionary<Node, Sum>();
         var hash = new Dictionary<Node, ulong>();
-        foreach (Node n in g.Nodes)
+        foreach (Node node in graph.Nodes)
         {
             Sum s;
-            var a = n.Args.Select(x => sums[x]).ToList();
-            switch (n.Kind)
+            var a = node.Args.Select(x => sums[x]).ToList();
+            switch (node.Kind)
             {
-                case ValueKind.Constant when n.Type == null || n.Type == DxbcToHlsl.T.F:
-                    s = Constant(BitConverter.ToSingle(BitConverter.GetBytes(n.Bits), 0));
+                case ValueKind.Constant when node.Type == null || node.Type == DxbcToHlsl.T.F:
+                    s = Constant(BitConverter.ToSingle(BitConverter.GetBytes(node.Bits), 0));
                     break;
-                case ValueKind.Neg when n.Type == DxbcToHlsl.T.F:
+                case ValueKind.Neg when node.Type == DxbcToHlsl.T.F:
                     s = Scale(a[0], -1);
                     break;
                 case ValueKind.Add:
@@ -139,65 +139,65 @@ public static class Equivalence
                 case ValueKind.Dot:
                 {
                     s = new Sum();
-                    for (int i = 0; i < n.ArgsA; i++)
+                    for (int i = 0; i < node.ArgsA; i++)
                     {
-                        s = Add(s, Multiply(a[i], a[n.ArgsA + i]));
+                        s = Add(s, Multiply(a[i], a[node.ArgsA + i]));
                     }
                     break;
                 }
                 default:
-                    if (n.Kind == ValueKind.Op && n.Op == "rcp")
+                    if (node.Kind == ValueKind.Op && node.Op == "rcp")
                     {
                         s = Atom(Sequence(new[] { Text("rcp"), Of(a[0]) }));
                         break;
                     }
                     // Anything else is an atom of its own kind and what it is computed from.
-                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Op)), Mix(Text(n.Name), (ulong)(n.Comp + 1)));
-                    if (n.Kind == ValueKind.Constant)
+                    ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Op)), Mix(Text(node.Name), (ulong)(node.Comp + 1)));
+                    if (node.Kind == ValueKind.Constant)
                     {
-                        h = Mix(h, n.Bits);
+                        h = Mix(h, node.Bits);
                     }
                     var parts = a.Select(Of).ToList();
-                    if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Op))
+                    if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Op))
                     {
                         parts.Sort();
                     }
                     s = Atom(Mix(h, Sequence(parts)));
                     break;
             }
-            sums[n] = s;
-            hash[n] = Of(s);
+            sums[node] = s;
+            hash[node] = Of(s);
         }
         return hash;
     }
 
-    private static Dictionary<Node, ulong> Hashes(Graph g)
+    private static Dictionary<Node, ulong> Hashes(Graph graph)
     {
         var hash = new Dictionary<Node, ulong>();
-        foreach (Node n in g.Nodes)
+        foreach (Node node in graph.Nodes)
         {
-            var args = n.Args.Select(a => hash[a]).ToList();
-            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)n.Kind), Text(n.Op)), Mix(Text(n.Name), (ulong)(n.Comp + 1)));
-            if (n.Kind == ValueKind.Constant)
+            var args = node.Args.Select(a => hash[a]).ToList();
+            ulong h = Mix(Mix(Mix(14695981039346656037UL, (ulong)node.Kind), Text(node.Op)), Mix(Text(node.Name), (ulong)(node.Comp + 1)));
+            if (node.Kind == ValueKind.Constant)
             {
-                h = Mix(h, n.Bits);
+                h = Mix(h, node.Bits);
             }
-            if (n.Kind == ValueKind.Dot)
+            if (node.Kind == ValueKind.Dot)
             {
                 // The two sides are symmetric; each side keeps its order.
-                ulong a = Sequence(args.Take(n.ArgsA)), b = Sequence(args.Skip(n.ArgsA));
+                ulong a = Sequence(args.Take(node.ArgsA)), b = Sequence(args.Skip(node.ArgsA));
                 h = Mix(h, Math.Min(a, b));
                 h = Mix(h, Math.Max(a, b));
             }
             else
             {
-                if (n.Kind == ValueKind.Add || n.Kind == ValueKind.Mul || Commutative.Contains(n.Op))
+                if (node.Kind == ValueKind.Add || node.Kind == ValueKind.Mul || Commutative.Contains(node.Op))
                 {
                     args.Sort();
                 }
                 h = Mix(h, Sequence(args));
             }
-            hash[n] = h;
+            hash[node] = h;
         }
         return hash;
     }
