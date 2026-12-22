@@ -13,7 +13,7 @@ public static class Shaders
     private static readonly ResultBoard<Shader> Board = new ResultBoard<Shader>(e => Plugin.Log.LogError("a Shaders.Ready handler threw: " + e));
 
     // Registers the set for every shader it names. Returns false when the set is refused as a whole because a shader it names
-    // is another mod's already (a warning names both, Error says why); throws after the build has started.
+    // is another mod's already (a warning names both; Error says why for the shaders that stay unbuilt); throws after the build has started.
     public static bool Add(EditSet set)
     {
         string refused = Registry.Add(set);
@@ -27,7 +27,7 @@ public static class Shaders
     // The edited shader: null before Ready, for a name nobody added and for one that stays the game's own.
     public static Shader Built(string gameShader) => Board.Built(gameShader);
 
-    // Why the shader stays the game's own, else null; also why a set naming it was refused (see Add), whoever builds it.
+    // Why the shader stays the game's own, else null; null for a built one; also why a set naming it was refused (see Add).
     public static string Error(string gameShader) => Board.Error(gameShader);
 
     // Raised once on the main thread, before the game loads its first material; a later subscriber is called at once.

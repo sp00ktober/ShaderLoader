@@ -37,8 +37,8 @@ public sealed class MyMod : BaseUnityPlugin
   The loader never touches a material: swapping is yours. A built shader has the game shader's name, properties, passes and
   fallback.
 - Two mods that edit one shader: the later `Add` does not throw; it returns false, the later set is refused as a whole, a
-  warning names both mods and the shader, and `Shaders.Error` of the refused set's shaders says why (`Built` of the shared
-  shader is the first mod's, so check the result of `Add`).
+  warning names both mods and the shader, and `Shaders.Error` says why for its shaders that nobody built (`Built` of the shared
+  shader is the first mod's and its `Error` is null, so check the result of `Add`).
 - A set is checked where it is built: a null or empty id, shader name, HLSL, tag or edit throws `ArgumentException` in your
   code. After `Shaders.Add` the set is yours until the build starts; from then on changing it throws
   `InvalidOperationException`, so finish the set before the loader's first frame. A set the loader cannot key (an edit that

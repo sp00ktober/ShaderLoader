@@ -21,11 +21,15 @@ internal sealed class ResultBoard<T> where T : class
             return _ready && _built.TryGetValue(shader, out var built) ? built : null;
     }
 
-    // The error of the shader's own build, else why a set naming it was refused.
+    // Null when the shader is built; else its build error; else why a set naming it was refused.
     public string Error(string shader)
     {
         lock (_gate)
-            return _ready ? _errors.TryGetValue(shader, out var error) ? error : _refused.TryGetValue(shader, out var why) ? why : null : null;
+        {
+            if (!_ready || _built.ContainsKey(shader))
+                return null;
+            return _errors.TryGetValue(shader, out var error) ? error : _refused.TryGetValue(shader, out var why) ? why : null;
+        }
     }
 
     public void Set(string shader, T built, string error)
@@ -39,7 +43,7 @@ internal sealed class ResultBoard<T> where T : class
         }
     }
 
-    // The shaders of a set the registry refused: Error says why, whoever builds them.
+    // The shaders of a set the registry refused: Error says why, unless a shader is built (by another set).
     public void Refuse(IEnumerable<string> shaders, string why)
     {
         lock (_gate)

@@ -74,15 +74,18 @@ public class ResultBoardTests
     }
 
     [TestMethod]
-    public void ARefusedShaderReportsWhyEvenWhenAnotherSetBuiltIt()
+    public void ARefusalNeverShowsOnABuiltShader()
     {
         var board = Board();
-        board.Set("A", "built", null);
-        board.Refuse(new[] { "A", "Z" }, "refused");
+        board.Set("Shared", "A's", null);
+        board.Set("Y", "C's", null);
+        board.Refuse(new[] { "Shared", "Y", "OnlyB" }, "refused");
         board.RaiseReady();
-        Assert.AreEqual("built", board.Built("A"));
-        Assert.AreEqual("refused", board.Error("A"));
-        Assert.AreEqual("refused", board.Error("Z"));
-        Assert.IsNull(board.Built("Z"));
+        Assert.AreEqual("A's", board.Built("Shared"));
+        Assert.IsNull(board.Error("Shared"));
+        Assert.IsNull(board.Error("Y"));
+        Assert.AreEqual("C's", board.Built("Y"));
+        Assert.AreEqual("refused", board.Error("OnlyB"));
+        Assert.IsNull(board.Built("OnlyB"));
     }
 }

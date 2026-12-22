@@ -14,9 +14,9 @@ private void Awake()
 ```
 | Member of `ShaderLoader.Shaders` | Meaning |
 |---|---|
-| `Add(EditSet set)` | registers the set for every shader it names; true when taken. Another set already names one of them: no throw, the later set is refused as a whole (false, a warning names both mods, `Error` says why). Throws after the build has started |
+| `Add(EditSet set)` | registers the set for every shader it names; true when taken. Another set already names one of them: no throw, the later set is refused as a whole (false, a warning names both mods, `Error` says why for shaders nobody built). Throws after the build has started |
 | `Built(string gameShader)` | the edited shader; null before `Ready`, for a name nobody added and for one that stays the game's own |
-| `Error(string gameShader)` | why that shader stays the game's own (or why a set naming it was refused), else null |
+| `Error(string gameShader)` | why that shader stays the game's own (or why the set naming it was refused), null for a built shader |
 | `Ready` | raised once on the main thread, before the game loads its first material; a later subscriber is called at once |
 
 - The loader never touches a material: swapping is the mod's job.
