@@ -10,9 +10,13 @@ Install it with a mod manager as a dependency of the mods that need it, or put t
 `BepInEx/plugins`. Players do nothing else.
 - The first start builds every shader the mods change, on several threads, while the loading screen shows the progress
   (`ShaderLoader 12/100`). Later starts take the results from `BepInEx/cache/shaderloader/`. The cache is rebuilt when the
-  game, a mod, the compiler or ShaderLoader changes, and is safe to delete.
+  game, a mod, the compiler or ShaderLoader changes, and is safe to delete. A file nobody used for 14 days is deleted; with
+  no mod adding shaders nothing is deleted.
 - A shader that cannot be changed stays the game's own. `BepInEx/LogOutput.log` has one line for each, with the reason, and one
-  summary line: how many shaders were cached, built or failed, and which compiler file was used.
+  summary line: how many shaders were cached, built or failed, and which compiler file was used. When the loader cannot run
+  at all (no compiler, a failure, or a game on another Unity line than ShaderLoader is built for: "needs an update"), there
+  is one error line instead, and every shader stays the game's own.
+- On a dedicated server without a graphics device nothing is built; one line says so.
 - Config `BepInEx/config/shaderloader.cfg`: `Compiler` (a d3dcompiler DLL instead of the system's `d3dcompiler_47.dll`) and
   `Threads` (0 picks from the processor count).
 
@@ -29,9 +33,16 @@ public sealed class MyMod : BaseUnityPlugin
     }
 }
 ```
-- `Shaders.Add(set)` in `Awake`; it throws after the build started and for a shader another set names. `Shaders.Ready` is
-  raised once on the main thread before the game loads its first material. The loader never touches a material: swapping is
-  yours. A built shader has the game shader's name, properties, passes and fallback.
+- `Shaders.Add(set)` in `Awake`. `Shaders.Ready` is raised once on the main thread before the game loads its first material.
+  The loader never touches a material: swapping is yours. A built shader has the game shader's name, properties, passes and
+  fallback.
+- Two mods that edit one shader: the later `Add` does not throw; it returns false, the later set is refused as a whole, a
+  warning names both mods and the shader, and `Shaders.Error` of the refused set's shaders says why (`Built` of the shared
+  shader is the first mod's, so check the result of `Add`).
+- A set is checked where it is built: a null or empty id, shader name, HLSL, tag or edit throws `ArgumentException` in your
+  code. After `Shaders.Add` the set is yours until the build starts; from then on changing it throws
+  `InvalidOperationException`, so finish the set before the loader's first frame. A set the loader cannot key (an edit that
+  captures something that throws) is refused with an error naming its mod; other mods are not affected.
 - [`sample/`](sample) is this mod in full, with a flag, `--shaderloader-sample`, that renders an object with the game's shader
   and the built one, saves both PNGs under `BepInEx/shaderloader-sample/`, logs pass or fail and quits.
 - `--shaderloader-dump` writes the decompile and the edited HLSL of every added shader (also of one that fails) to
@@ -62,4 +73,5 @@ GPL-3.0, because it contains USCSandbox (GPL-3.0). The licences of the other cod
 - [AssetsTools.NET](https://github.com/nesrak1/AssetsTools.NET) by nesrak1 and
   [AssetRipper.Primitives](https://github.com/AssetRipper/AssetRipper.Primitives): reading and writing Unity's files.
 - The HLSL compiler is the system's: Microsoft's `d3dcompiler_47.dll` on Windows, [vkd3d](https://gitlab.winehq.org/wine/vkd3d)
-  through Wine on a Mac or Linux.
+  through Wine on Linux. On a Mac under Wine it is whatever the prefix ships, Microsoft's `d3dcompiler_47.dll` in the
+  lab setup.
