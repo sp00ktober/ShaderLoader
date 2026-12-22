@@ -53,6 +53,29 @@ public sealed class ShaderBuilder : IDisposable
         return text.ToString();
     }
 
+    // Null when the data files are of the Unity line (major.minor) the template is built by, else what to tell the player:
+    // the template's type tree and the blob layout are of one line, and another one would be misread.
+    internal string UnityMismatch()
+    {
+        lock (_gate)
+        {
+            string first = Directory.GetFiles(_dataDir, "*.assets").OrderBy(p => p, StringComparer.Ordinal).FirstOrDefault();
+            if (first == null)
+                return null;
+            string game = Line(_manager.LoadAssetsFile(first, false).file.Metadata.UnityVersion);
+            string template = Line(_template.file.Metadata.UnityVersion);
+            return game == null || template == null || game == template
+                ? null
+                : $"ShaderLoader needs an update for Unity {game} (this ShaderLoader is built for Unity {template})";
+        }
+    }
+
+    private static string Line(string version)
+    {
+        var match = Regex.Match(version ?? "", @"^\d+\.\d+");
+        return match.Success ? match.Value : null;
+    }
+
     // A hash of the template bundle.
     internal string TemplateHash => _templateHash ??= Hashing.Hex(Hashing.Sha256(_templateBytes));
 

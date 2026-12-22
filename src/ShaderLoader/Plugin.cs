@@ -55,8 +55,13 @@ public sealed class Plugin : BaseUnityPlugin
         var loaded = AssetBundle.LoadFromMemory(bundle);
         if (loaded == null)
             throw new InvalidOperationException("the shader bundle did not load");
-        var shader = loaded.LoadAllAssets<Shader>().FirstOrDefault();
-        loaded.Unload(false);
-        return shader;
+        try
+        {
+            return loaded.LoadAllAssets<Shader>().FirstOrDefault();
+        }
+        finally
+        {
+            loaded.Unload(false);
+        }
     }
 }

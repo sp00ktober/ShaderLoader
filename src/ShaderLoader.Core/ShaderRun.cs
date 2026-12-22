@@ -30,6 +30,7 @@ internal sealed class ShaderRun : IDisposable
         public string Key;
         public string File;
         public bool Cacheable;
+        public string Refused;     // why nothing is built for it (a set that cannot be keyed)
         public string NoCacheNote; // why the set is not cached; on the first shader of the set only, so it is logged once
     }
 
@@ -54,19 +55,35 @@ internal sealed class ShaderRun : IDisposable
         _cache = new BuildCache(cacheDir);
         _dumpDir = dumpDir;
         var common = Hashing.Sha256(Encoding.UTF8.GetBytes(string.Join("\n", typeof(ShaderRun).Module.ModuleVersionId, builder.TemplateHash, compiler.Identity, builder.DataFingerprint())));
+        Blocked = builder.UnityMismatch();
         foreach (EditSet set in sets)
         {
-            CacheKey setKey = set.Key();
-            string uncacheable = setKey.UncacheableBecause;
+            set.Freeze();
+            CacheKey setKey = null;
+            string refused = null;
+            try
+            {
+                setKey = set.Key();
+            }
+            catch (Exception e)
+            {
+                refused = $"set '{set.Id}' is refused, its cache key cannot be made: {e.GetType().Name}: {e.Message}";
+            }
+            string uncacheable = setKey?.UncacheableBecause;
             foreach (string shader in set.Shaders)
             {
+                if (refused != null)
+                {
+                    _items.Add(new Item { Shader = shader, Set = set, Refused = refused });
+                    continue;
+                }
                 var key = Hashing.Hex(Hashing.Sha256(common.Concat(setKey.Bytes).Concat(Encoding.UTF8.GetBytes(shader)).ToArray()));
                 _items.Add(new Item
                 {
                     Shader = shader,
                     Set = set,
                     Key = key,
-                    File = BuildCache.FileName(shader, key),
+                    File = BuildCache.FileName(key),
                     Cacheable = uncacheable == null,
                     NoCacheNote = shader == set.Shaders[0] && uncacheable != null ? $"set '{set.Id}' is not cached: {uncacheable}" : null,
                 });
@@ -77,6 +94,9 @@ internal sealed class ShaderRun : IDisposable
     }
 
     public int Total => _items.Count;
+
+    // Why nothing is built (the game's Unity is not the template's), else null; every result is then an error.
+    public string Blocked { get; }
 
     // The key of every shader, in the order of the sets.
     public IReadOnlyList<(string Shader, string Key)> Keys => _items.Select(i => (i.Shader, i.Key)).ToList();
@@ -92,10 +112,12 @@ internal sealed class ShaderRun : IDisposable
 
     public int Failed => Volatile.Read(ref _failed);
 
-    // Cache files deleted at the start because no shader asks for them any more.
+    // Cache files deleted at the start because nobody used them for StaleAfter.
     public int Pruned { get; private set; }
 
-    // Deletes the cache files nobody asks for and starts the workers.
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromDays(14);
+
+    // Deletes the cache files nobody used for StaleAfter (never with no shader to build) and starts the workers.
     public void Start()
     {
         if (_started)
@@ -105,7 +127,8 @@ internal sealed class ShaderRun : IDisposable
         {
             // Once, here: Mono can throw from CreateDirectory when two threads create the folder at the same time.
             Directory.CreateDirectory(_cache.Dir);
-            Pruned = _cache.Prune(new HashSet<string>(_items.Select(i => i.File)));
+            if (_items.Count > 0 && Blocked == null)
+                Pruned = _cache.Prune(new HashSet<string>(_items.Select(i => i.File).Where(f => f != null)), StaleAfter, DateTime.UtcNow);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
@@ -172,6 +195,11 @@ internal sealed class ShaderRun : IDisposable
     private ShaderResult BuildOrLoad(Item item)
     {
         var result = new ShaderResult { Shader = item.Shader, SetId = item.Set.Id };
+        if (Blocked != null || item.Refused != null)
+        {
+            result.Error = Blocked ?? item.Refused;
+            return result;
+        }
         try
         {
             if (_dumpDir != null)

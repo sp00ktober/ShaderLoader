@@ -10,8 +10,9 @@ internal sealed class EditRegistry
     private readonly List<EditSet> _sets = new List<EditSet>();
     private bool _started;
 
-    // Registers the set for every shader it names. Throws after Start, and for a shader another set already names.
-    public void Add(EditSet set)
+    // Registers the set for every shader it names. Returns null, or why the set is refused as a whole: a shader it names
+    // is another set's (the first one stays). Throws after Start.
+    public string Add(EditSet set)
     {
         if (set == null)
             throw new ArgumentNullException(nameof(set));
@@ -22,20 +23,23 @@ internal sealed class EditRegistry
             foreach (string shader in set.Shaders)
             {
                 if (_byShader.TryGetValue(shader, out var other))
-                    throw new InvalidOperationException($"set '{set.Id}' names '{shader}', which set '{other.Id}' names already");
+                    return $"set '{set.Id}' names '{shader}', which set '{other.Id}' names already; '{set.Id}' is not built";
             }
             foreach (string shader in set.Shaders)
                 _byShader[shader] = set;
             _sets.Add(set);
+            return null;
         }
     }
 
-    // Closes the registry and returns the sets.
+    // Closes the registry, freezes the sets and returns them.
     public IReadOnlyList<EditSet> Start()
     {
         lock (_gate)
         {
             _started = true;
+            foreach (EditSet set in _sets)
+                set.Freeze();
             return _sets.ToList();
         }
     }

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using BepInEx;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace ShaderLoader;
 
@@ -56,8 +57,11 @@ internal static class Loader
         var sets = Shaders.Registry.Start();
         string cacheDir = Path.Combine(Paths.CachePath, "shaderloader");
         if (sets.Sum(s => s.Shaders.Count) == 0)
+            yield break;
+        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
         {
-            new BuildCache(cacheDir).Prune(Array.Empty<string>());
+            Plugin.Log.LogInfo("ShaderLoader: no graphics device (a dedicated server), so no shader is built");
+            Shaders.FillMissing("no graphics device, nothing is built");
             yield break;
         }
         var clock = Stopwatch.StartNew();
@@ -79,6 +83,12 @@ internal static class Loader
         using (compiler)
         using (var run = new ShaderRun(sets, builder, compiler, cacheDir, threads, dump))
         {
+            if (run.Blocked != null)
+            {
+                Plugin.Log.LogError(run.Blocked + ", so every shader stays the game's own");
+                Shaders.FillMissing(run.Blocked);
+                yield break;
+            }
             run.Start();
             while (!run.IsFinished)
             {

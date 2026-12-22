@@ -1,9 +1,8 @@
-using System.Text;
-
 namespace ShaderLoader;
 
-// A folder with one file per built shader. The file's name holds the shader and its key, so a changed key is a different
-// file; its content is the SHA-256 of the bundle and the bundle, so a damaged or cut file is never trusted.
+// A folder with one file per built shader. The file's name is its key (short, as mod-manager profile paths are deep), so a
+// changed key is a different file; its content is the SHA-256 of the bundle and the bundle, so a damaged or cut file is
+// never trusted. Reading a file touches it, so Prune can tell the files nobody asks for any more.
 internal sealed class BuildCache
 {
     private const string Extension = ".slc";
@@ -13,17 +12,8 @@ internal sealed class BuildCache
 
     public BuildCache(string dir) => Dir = dir;
 
-    // The file name for a shader built under this key (a hex string).
-    public static string FileName(string shader, string key)
-    {
-        var name = new StringBuilder();
-        foreach (char c in shader)
-            name.Append(char.IsLetterOrDigit(c) || c == '-' || c == '.' ? c : '_');
-        if (name.Length > 80)
-            name.Length = 80;
-        // The sanitized name can collide (two names that differ in a space only): the key is over the exact name already.
-        return name + "-" + key.Substring(0, 32) + Extension;
-    }
+    // The file name for a key (a hex string).
+    public static string FileName(string key) => key.Substring(0, 32) + Extension;
 
     // The bundle in the file, or null when there is none or it is damaged.
     public byte[] Read(string file)
@@ -38,11 +28,26 @@ internal sealed class BuildCache
                 return null;
             byte[] bundle = new byte[content.Length - ChecksumSize];
             Array.Copy(content, ChecksumSize, bundle, 0, bundle.Length);
-            return content.Take(ChecksumSize).SequenceEqual(Hashing.Sha256(bundle)) ? bundle : null;
+            if (!content.Take(ChecksumSize).SequenceEqual(Hashing.Sha256(bundle)))
+                return null;
+            Touch(path);
+            return bundle;
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    private static void Touch(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            // a file another instance holds
         }
     }
 
@@ -60,8 +65,8 @@ internal sealed class BuildCache
         }
     }
 
-    // Deletes every cache file that is not one of keep. Returns how many.
-    public int Prune(ICollection<string> keep)
+    // Deletes the cache files not in keep that nobody read or wrote for maxAge. Returns how many.
+    public int Prune(ICollection<string> keep, TimeSpan maxAge, DateTime now)
     {
         if (!Directory.Exists(Dir))
             return 0;
@@ -72,6 +77,8 @@ internal sealed class BuildCache
                 continue;
             try
             {
+                if (now - File.GetLastWriteTimeUtc(path) < maxAge)
+                    continue;
                 File.Delete(path);
                 removed++;
             }

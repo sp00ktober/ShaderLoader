@@ -148,19 +148,208 @@ public class RunTests
     }
 
     [TestMethod]
-    public void AStaleFileIsDeleted()
+    public void OnlyFilesUnusedForTwoWeeksAreDeleted()
     {
         using var f = new RunFixture();
         f.Run(new[] { Set() });
-        var stale = CacheFiles(f);
-        f.Run(new[] { Set() }, new FakeCompiler { Identity = "fake-2" });
-        var now = CacheFiles(f);
-        Assert.AreEqual(Names.Length, now.Length);
-        Assert.IsFalse(now.Intersect(stale).Any());
+        var files = CacheFiles(f);
+        string other = Path.Combine(f.Cache, new string('a', 32) + ".slc");
+        string oldOther = Path.Combine(f.Cache, new string('b', 32) + ".slc");
+        File.WriteAllText(other, "another instance's");
+        File.WriteAllText(oldOther, "abandoned");
+        File.SetLastWriteTimeUtc(oldOther, DateTime.UtcNow.AddDays(-15));
         File.WriteAllText(Path.Combine(f.Cache, "notes.txt"), "mine");
+        File.SetLastWriteTimeUtc(Path.Combine(f.Cache, "notes.txt"), DateTime.UtcNow.AddDays(-30));
         f.Run(new[] { RunFixture.Tint("one", "InputsBase") }, new FakeCompiler { Identity = "fake-2" });
-        Assert.AreEqual(2, CacheFiles(f).Length, "the shaders nobody asks for are gone, a file that is not the cache's stays");
-        Assert.IsTrue(File.Exists(Path.Combine(f.Cache, "notes.txt")));
+        Assert.IsTrue(files.All(File.Exists), "files of another set or version stay while they are young");
+        Assert.IsTrue(File.Exists(other));
+        Assert.IsFalse(File.Exists(oldOther));
+        Assert.IsTrue(File.Exists(Path.Combine(f.Cache, "notes.txt")), "a file that is not the cache's stays");
+    }
+
+    [TestMethod]
+    public void ReadingAFileKeepsItFromPruning()
+    {
+        using var f = new RunFixture();
+        var set = RunFixture.Tint("one", "InputsBase");
+        f.Run(new[] { set });
+        string path = CacheFiles(f).Single();
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-20));
+        Assert.IsTrue(f.Run(new[] { set }).Values.Single().Cached, "a file in the keep list survives the prune and is read");
+        Assert.IsTrue(DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(1), "and is touched");
+        var cache = new BuildCache(f.Cache);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-20));
+        Assert.IsNotNull(cache.Read(Path.GetFileName(path)));
+        Assert.AreEqual(0, cache.Prune(Array.Empty<string>(), ShaderRun.StaleAfter, DateTime.UtcNow));
+    }
+
+    [TestMethod]
+    public void NoSetsPruneNothing()
+    {
+        using var f = new RunFixture();
+        f.Run(new[] { Set() });
+        foreach (string path in CacheFiles(f))
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-60));
+        Assert.AreEqual(0, f.Run(Array.Empty<EditSet>()).Count);
+        Assert.AreEqual(Names.Length, CacheFiles(f).Length);
+    }
+
+    [TestMethod]
+    public void TheFileNameIsTheKeyAlone()
+    {
+        using var f = new RunFixture();
+        f.Run(new[] { Set() });
+        using var builder = RunFixture.Builder(f.Data);
+        using var run = new ShaderRun(new[] { Set() }, builder, new FakeCompiler(), f.Cache, 1);
+        var expected = run.Keys.Select(k => string.Concat(k.Key.AsSpan(0, 32), ".slc")).OrderBy(n => n).ToArray();
+        CollectionAssert.AreEqual(expected, CacheFiles(f).Select(Path.GetFileName).OrderBy(n => n).ToArray());
+        Assert.IsTrue(expected.All(n => n.Length == 36));
+    }
+
+    [TestMethod]
+    public void TwoRunsOnOneCacheFolderAtOnce()
+    {
+        using var f = new RunFixture();
+        var results = new[] { new Dictionary<string, ShaderResult>(), new Dictionary<string, ShaderResult>() };
+        Parallel.For(0, 2, new ParallelOptions { MaxDegreeOfParallelism = 2 }, i =>
+        {
+            using var builder = RunFixture.Builder(f.Data);
+            using var run = new ShaderRun(new[] { Set() }, builder, new FakeCompiler(), f.Cache, 3);
+            results[i] = run.Results().ToDictionary(r => r.Shader);
+        });
+        Assert.IsTrue(results.All(r => r.Count == Names.Length && r.Values.All(x => x.Ok)));
+        Assert.IsTrue(f.Run(new[] { Set() }).Values.All(r => r.Cached), "every file reads back");
+    }
+
+    [TestMethod]
+    public void TwoInstancesWithDifferentModsKeepEachOthersFiles()
+    {
+        using var f = new RunFixture();
+        f.Run(new[] { RunFixture.Tint("old", "InputsBase") });
+        f.Run(new[] { RunFixture.Tint("new", "InputsBase") });
+        Assert.AreEqual(2, CacheFiles(f).Length);
+        Assert.IsTrue(f.Run(new[] { RunFixture.Tint("old", "InputsBase") }).Values.Single().Cached);
+    }
+
+    // ---- Dispose
+
+    [TestMethod]
+    public void DisposeAfterTheFirstResultStopsTheWritesAndLeavesNoBadFile()
+    {
+        using var f = new RunFixture();
+        using (var builder = RunFixture.Builder(f.Data))
+        {
+            var run = new ShaderRun(new[] { Set() }, builder, new FakeCompiler(), f.Cache, 4);
+            Assert.IsTrue(run.Results().First().Ok);
+            Assert.IsTrue(Task.Run(run.Dispose).Wait(TimeSpan.FromSeconds(30)), "Dispose returns");
+        }
+        var sizes = CacheFiles(f).ToDictionary(p => p, p => new FileInfo(p).Length);
+        Thread.Sleep(300);
+        CollectionAssert.AreEquivalent(sizes, CacheFiles(f).ToDictionary(p => p, p => new FileInfo(p).Length), "no worker writes after Dispose");
+        Assert.IsTrue(f.Run(new[] { Set() }).Values.All(r => r.Ok), "cached or rebuilt, never a partial file");
+    }
+
+    // ---- Unity version
+
+    [TestMethod]
+    public void AnotherUnityLineBuildsNothing()
+    {
+        using var f = new RunFixture();
+        byte[] data = File.ReadAllBytes(f.DataFile);
+        byte[] from = System.Text.Encoding.ASCII.GetBytes("2022.3.");
+        int at = data.AsSpan().IndexOf(from);
+        Assert.IsTrue(at >= 0, "the data file names its version");
+        data[at + 3] = (byte)'1';
+        File.WriteAllBytes(f.DataFile, data);
+        var compiler = new FakeCompiler();
+        using var builder = RunFixture.Builder(f.Data);
+        using var run = new ShaderRun(new[] { Set() }, builder, compiler, f.Cache, 2);
+        StringAssert.Contains(run.Blocked, "needs an update for Unity 2021.3");
+        var results = run.Results().ToList();
+        Assert.IsTrue(results.All(r => !r.Ok && r.Error == run.Blocked));
+        Assert.AreEqual(Names.Length, results.Count);
+        Assert.AreEqual(0, compiler.Calls);
+        Assert.AreEqual(0, CacheFiles(f).Length);
+    }
+
+    [TestMethod]
+    public void TheTemplatesOwnUnityLineIsNotBlocked()
+    {
+        using var f = new RunFixture();
+        using var builder = RunFixture.Builder(f.Data);
+        using var run = new ShaderRun(new[] { Set() }, builder, new FakeCompiler(), f.Cache, 1);
+        Assert.IsNull(run.Blocked);
+    }
+
+    // ---- A set whose key throws
+
+    private static IEnumerable<int> Throwing()
+    {
+        throw new InvalidOperationException("cannot enumerate");
+#pragma warning disable CS0162
+        yield break;
+#pragma warning restore CS0162
+    }
+
+    [TestMethod]
+    public void ASetWhoseKeyThrowsIsRefusedAndTheOthersBuild()
+    {
+        using var f = new RunFixture();
+        var bad = Throwing();
+        var broken = new EditSet("broken", Study.Name("InputsVec")).Edit(p => bad.Any(), p => { });
+        var results = f.Run(new[] { RunFixture.Tint("good", "InputsBase", "InputsArr"), broken });
+        Assert.IsTrue(results[Study.Name("InputsBase")].Ok);
+        Assert.IsTrue(results[Study.Name("InputsArr")].Ok);
+        var refused = results[Study.Name("InputsVec")];
+        Assert.IsFalse(refused.Ok);
+        StringAssert.Contains(refused.Error, "'broken'");
+        Assert.AreEqual("broken", refused.SetId);
+    }
+
+    // ---- Frozen sets
+
+    [TestMethod]
+    public void ASetChangedAfterTheBuildStartedThrows()
+    {
+        using var f = new RunFixture();
+        var set = Set();
+        f.Run(new[] { set });
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Edit(p => true, p => { }));
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Tag("Queue", "Overlay"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Prelude("// x"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Input("float4", "_X"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Texture("Texture2D<float4>", "_T"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Variant(p => true, new[] { "KW" }, p => { }));
+    }
+
+    [TestMethod]
+    public void TheRegistryFreezesItsSetsAtStart()
+    {
+        var registry = new EditRegistry();
+        var set = new EditSet("one", "A");
+        Assert.IsNull(registry.Add(set));
+        set.Tag("Queue", "Geometry");
+        registry.Start();
+        Assert.ThrowsExactly<InvalidOperationException>(() => set.Tag("Queue", "Overlay"));
+    }
+
+    [TestMethod]
+    public void ASetWithANullPartIsRefusedWhereItIsBuilt()
+    {
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new EditSet(null, "A"));
+        Assert.ThrowsExactly<ArgumentException>(() => _ = new EditSet("", "A"));
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new EditSet("x", null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new EditSet("x", "A", null));
+        var set = new EditSet("x", "A");
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Prelude(null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Tag("Queue", null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Tag(null, "x"));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Edit(p => true, null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Edit(null, p => { }));
+        Assert.ThrowsExactly<ArgumentException>(() => set.Variant(p => true, new string[] { null }, p => { }));
+        Assert.ThrowsExactly<ArgumentException>(() => set.Tag("", "x"));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Input(null, "_X"));
+        Assert.ThrowsExactly<ArgumentNullException>(() => set.Texture("Texture2D<float4>", null));
     }
 
     [TestMethod]
@@ -221,14 +410,15 @@ public class RunTests
     // ---- Add
 
     [TestMethod]
-    public void AddRefusesAShaderAnotherSetNames()
+    public void AddRefusesTheLaterSetAsAWholeWithoutThrowing()
     {
         var registry = new EditRegistry();
-        registry.Add(new EditSet("one", "A", "B"));
-        var e = Assert.ThrowsExactly<InvalidOperationException>(() => registry.Add(new EditSet("two", "C", "B")));
-        StringAssert.Contains(e.Message, "'one'");
-        StringAssert.Contains(e.Message, "'B'");
-        registry.Add(new EditSet("three", "C"));
+        Assert.IsNull(registry.Add(new EditSet("one", "A", "B")));
+        string why = registry.Add(new EditSet("two", "C", "B"));
+        StringAssert.Contains(why, "'one'");
+        StringAssert.Contains(why, "'two'");
+        StringAssert.Contains(why, "'B'");
+        Assert.IsNull(registry.Add(new EditSet("three", "C")));
         Assert.AreEqual(2, registry.Start().Count, "the refused set left nothing behind, not even its other shader");
     }
 

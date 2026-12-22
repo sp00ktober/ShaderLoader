@@ -15,10 +15,35 @@ public sealed class EditSet : IShaderEdits
     private readonly List<Step> _steps = new List<Step>();
     private readonly List<(string Name, string Value)> _tags = new List<(string, string)>();
 
+    private bool _frozen;
+
+    // Throws ArgumentException (ArgumentNullException for a null) for an empty id or shader name.
     public EditSet(string id, params string[] shaders)
     {
+        Need(id, nameof(id));
+        if (shaders == null)
+            throw new ArgumentNullException(nameof(shaders));
+        foreach (string shader in shaders)
+            Need(shader, "a shader name");
         _additions.Id = id;
-        Shaders = shaders;
+        Shaders = shaders.ToArray();
+    }
+
+    private static void Need(string text, string what)
+    {
+        if (text == null)
+            throw new ArgumentNullException(what);
+        if (text.Length == 0)
+            throw new ArgumentException(what + " is empty", what);
+    }
+
+    // After this the builders throw InvalidOperationException: the build reads the set on other threads and keys it once.
+    internal void Freeze() => _frozen = true;
+
+    private void Change()
+    {
+        if (_frozen)
+            throw new InvalidOperationException($"set '{Id}' is changed after the build started; finish the set before Shaders.Add");
     }
 
     public string Id => _additions.Id;
@@ -28,6 +53,9 @@ public sealed class EditSet : IShaderEdits
     // The mod's functions and statics, placed before the game's code.
     public EditSet Prelude(string hlsl)
     {
+        Change();
+        if (hlsl == null)
+            throw new ArgumentNullException(nameof(hlsl));
         _additions.Prelude.Add(hlsl);
         return this;
     }
@@ -35,6 +63,9 @@ public sealed class EditSet : IShaderEdits
     // A new input in a constant buffer of the mod's own; count > 0 makes it an array. Not added where the program has it.
     public EditSet Input(string type, string name, int count = 0)
     {
+        Change();
+        Need(type, nameof(type));
+        Need(name, nameof(name));
         _additions.Inputs.Add((type, name, count));
         return this;
     }
@@ -42,6 +73,9 @@ public sealed class EditSet : IShaderEdits
     // A new texture at a free register, read without a sampler (Load) or with one the program has.
     public EditSet Texture(string type, string name)
     {
+        Change();
+        Need(type, nameof(type));
+        Need(name, nameof(name));
         _additions.Textures.Add((type, name));
         return this;
     }
@@ -49,6 +83,10 @@ public sealed class EditSet : IShaderEdits
     // A tag of the shader's sub shaders (all of them), such as Queue; replaces one the shader has.
     public EditSet Tag(string name, string value)
     {
+        Change();
+        Need(name, nameof(name));
+        if (value == null)
+            throw new ArgumentNullException(nameof(value));
         _tags.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         _tags.Add((name, value));
         return this;
@@ -58,6 +96,8 @@ public sealed class EditSet : IShaderEdits
 
     public EditSet Edit(Func<ProgramInfo, bool> filter, Action<Program> edit)
     {
+        Change();
+        Delegates(filter, edit);
         _steps.Add(new Step { Filter = filter, Edit = edit });
         return this;
     }
@@ -65,8 +105,20 @@ public sealed class EditSet : IShaderEdits
     // Each accepted program, after the edits, as a new program with its keywords and these.
     public EditSet Variant(Func<ProgramInfo, bool> filter, string[] keywords, Action<Program> edit)
     {
+        Change();
+        Delegates(filter, edit);
+        if (keywords == null || keywords.Any(string.IsNullOrEmpty))
+            throw new ArgumentException("keywords are null or hold a null or empty one", nameof(keywords));
         _steps.Add(new Step { Filter = filter, Edit = edit, Keywords = keywords });
         return this;
+    }
+
+    private static void Delegates(Func<ProgramInfo, bool> filter, Action<Program> edit)
+    {
+        if (filter == null)
+            throw new ArgumentNullException(nameof(filter));
+        if (edit == null)
+            throw new ArgumentNullException(nameof(edit));
     }
 
     // What the result of this set depends on, as bytes for a cache key: its data, and for every filter and edit the module
