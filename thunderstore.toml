@@ -18,7 +18,7 @@ outdir = "./dist/package"
 
 [[build.copy]]
 source = "./dist/ShaderLoader"
-target = "./plugins"
+target = "./plugins/ShaderLoader"
 
 [[build.copy]]
 source = "./LICENSE"
