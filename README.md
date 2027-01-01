@@ -43,12 +43,12 @@ public sealed class MyMod : BaseUnityPlugin
   code. After `Shaders.Add` the set is yours until the build starts; from then on changing it throws
   `InvalidOperationException`, so finish the set before the loader's first frame. A set the loader cannot key (an edit that
   captures something that throws) is refused with an error naming its mod; other mods are not affected.
-- [`sample/`](sample) is this mod in full, with a flag, `--shaderloader-sample`, that renders an object with the game's shader
+- [`sample/`] is this mod in full, with a flag, `--shaderloader-sample`, that renders an object with the game's shader
   and the built one, saves both PNGs under `BepInEx/shaderloader-sample/`, logs pass or fail and quits.
 - `--shaderloader-dump` writes the decompile and the edited HLSL of every added shader (also of one that fails) to
   `BepInEx/shaderloader-dump/`.
-- What an edit can do: [`docs/edits.md`](docs/edits.md). What the loader does and promises: [`docs/loader.md`](docs/loader.md).
-  The shader format it writes: [`docs/unity-shader-format.md`](docs/unity-shader-format.md).
+- What an edit can do: [`docs/edits.md`]. What the loader does and promises: [`docs/loader.md`].
+  The shader format it writes: [`docs/unity-shader-format.md`].
 
 ## Build
 Needs git, the .NET 10 SDK and network (`decompiler/fetch.sh` clones [USCSandbox](https://github.com/nesrak1/USCSandbox) at a
@@ -61,11 +61,11 @@ pinned commit and applies the patches in `decompiler/patches`). The game is not 
   inspects and checks the shaders of a game's data folder. `template/build.sh` rebuilds the template bundle and needs Unity
   2022.3.62f3.
 
-Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Contributing: [`CONTRIBUTING.md`].
 
 ## Licence
 GPL-3.0, because it contains USCSandbox (GPL-3.0). The licences of the other code it ships are in
-[`THIRD-PARTY.md`](THIRD-PARTY.md).
+[`THIRD-PARTY.md`].
 
 ## Credits
 - [USCSandbox](https://github.com/nesrak1/USCSandbox) by nesrak1 and the shader converter of
@@ -75,3 +75,10 @@ GPL-3.0, because it contains USCSandbox (GPL-3.0). The licences of the other cod
 - The HLSL compiler is the system's: Microsoft's `d3dcompiler_47.dll` on Windows, [vkd3d](https://gitlab.winehq.org/wine/vkd3d)
   through Wine on Linux. On a Mac under Wine it is whatever the prefix ships, Microsoft's `d3dcompiler_47.dll` in the
   lab setup.
+
+[`sample/`]: https://github.com/sp00ktober/ShaderLoader/tree/main/sample
+[`docs/edits.md`]: https://github.com/sp00ktober/ShaderLoader/blob/main/docs/edits.md
+[`docs/loader.md`]: https://github.com/sp00ktober/ShaderLoader/blob/main/docs/loader.md
+[`docs/unity-shader-format.md`]: https://github.com/sp00ktober/ShaderLoader/blob/main/docs/unity-shader-format.md
+[`CONTRIBUTING.md`]: https://github.com/sp00ktober/ShaderLoader/blob/main/CONTRIBUTING.md
+[`THIRD-PARTY.md`]: https://github.com/sp00ktober/ShaderLoader/blob/main/THIRD-PARTY.md
